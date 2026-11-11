@@ -253,18 +253,18 @@ the reference for how each would work.
 | Checkpointed indexes | Open time exceeds a set threshold. |
 | Distribution | Single-node measurements show a hardware limit. |
 
-## Decisions and assumptions
+## Decisions
 
 | Topic | Status |
 | --- | --- |
 | Name | Decided: Attest, with `rusty_attest` as the repo. The crate name on crates.io is unchecked. |
 | Storage | Decided: plain append-only segment files, no embedded engine. |
 | Location | Decided: this repo, `Rusty-Mill/rusty_attest`. |
-| Language | Assumed: Rust, following the repo name. |
+| Language | Decided: Rust. |
 | Dependencies | Decided: no external crates. Three first-party crates from `Rusty-Mill/rusty_mill`: `rusty_sha2` (SHA-256 and HMAC), `rusty_serde` (data model, JSON and derive) and `rusty_rand` (OS random bytes). They are git dependencies pinned to one `libs-*` tag, per rusty_mill ADR-0013. Not `rusty_json`, whose default features pull in `serde`. |
 | Envelope encoding | Decided: JSON, written with `rusty_serde`. Any tool or model can read the records directly. A binary encoding would be smaller and faster but opaque. |
 
-No decision is open. One assumption remains: the implementation language.
+No decision is open and no assumption remains.
 
 Two things about the dependencies are unverified. The three crates were chosen
 by reading their manifests and public functions, not by building against
