@@ -31,6 +31,7 @@ The expert adds entries as questions are asked. Each answer cites its source.
 ## Interfaces
 - **Q:** What is the API? **A:** The nine operations in `docs/SPEC.md` § Operations, as JSON over stdin and stdout. [default] D15.
 - **Q:** Exact JSON field names, exit codes, CLI flags? **A:** Not specified. Ask the expert; these are implementation detail. [open] Q4.
+- **Q:** Are the field names, CLI flags and exit codes settled now? **A:** Yes; this replaces the [open] entry above. Wire format D28, D29, D40, D43; CLI D26, D45; operations D34, D42, D44; semantics D33, D35 to D39, D41. [default]
 
 ## Stack and dependencies
 - **Q:** Language? **A:** Rust. [stated] D7.
@@ -38,6 +39,7 @@ The expert adds entries as questions are asked. Each answer cites its source.
 - **Q:** Which crates do I use for hashing, JSON and randomness? **A:** `rusty_sha2`, `rusty_serde`, `rusty_rand`. Not `rusty_json`. [agreed] D4.
 - **Q:** How do I depend on them? **A:** Git dependencies on `https://github.com/Rusty-Mill/rusty_mill`, all pinned to the same `libs-*` tag. rusty_mill `docs/adr/0013-consume-monorepo-crates-by-libs-tag.md`. [agreed] D4.
 - **Q:** Does `libs-2026.10.0` contain the three crates? **A:** Yes. The tag's tree holds `rusty_sha2`, `rusty_rand`, `rusty_serde`, and their first-party dependencies `rusty_crypto_key` and `rusty_libc` (checked 2026-11-11 with `git ls-tree`). Not checked: that they build, or that their APIs at that tag match `main`. [default]
+- **Q:** Do they build, and does `rusty_serde`'s JSON cover the envelope? **A:** Yes on Linux x86_64 with toolchain 1.98.1 (workspace `rust-version = "1.98.1"`); Windows unchecked (Q8). JSON has no byte type, so bytes travel as hex or text (D28). [default] D27.
 - **Q:** Edition and toolchain? **A:** Match rusty_mill at the pinned tag. [default] D23.
 - **Q:** First build is slow because Cargo fetches the whole monorepo. Fix it? **A:** Accept it for now; it is a first-fetch cost. No mitigation was decided. [open] Q5.
 

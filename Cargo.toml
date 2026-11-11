@@ -1,0 +1,14 @@
+[workspace]
+resolver = "2"
+members = ["crates/attest", "crates/attest-cli"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.98.1"
+publish = false
+
+[workspace.dependencies]
+attest = { path = "crates/attest" }
+rusty_sha2 = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
+rusty_serde = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
+rusty_rand = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
