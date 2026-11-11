@@ -245,7 +245,8 @@ the reference for how each would work.
 | Context mode, budgets, manifest, resolution tiers | The kernel tests pass and a client needs reads that fit a context window. |
 | Lexical and vector indexes | Context mode is being built. |
 | Dependency invalidation, subscriptions, leases | Two agents write to the same store. |
-| Capabilities, namespaces, authenticated writers | A second principal uses the store. |
+| Capabilities, namespaces, authenticated writers, writer trust tiers | A second principal uses the store, or a writer's output must be distrusted. |
+| Quarantine: an appended claim that withholds another assertion from default reads | A source is found unreliable after its assertions were written. |
 | Deletion by body compaction, encryption | The store first holds data that must be removable. |
 | Refutation, review, entity merging | A governed decision process exists to drive them. |
 | Consolidation worker | Repeated observations are measured to crowd out reads. |
