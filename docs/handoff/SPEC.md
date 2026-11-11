@@ -41,10 +41,10 @@ an in-memory store for tests. [default] D14
 
 ## Acceptance — first slice
 The seven tests in `docs/SPEC.md` § Done when:
-- [ ] Provenance
-- [ ] Conflict
-- [ ] Exact read
-- [ ] Idempotency
-- [ ] Recovery
-- [ ] Rebuild
-- [ ] Cold start
+- [x] Provenance
+- [x] Conflict
+- [x] Exact read
+- [x] Idempotency
+- [x] Recovery
+- [x] Rebuild
+- [x] Cold start (scripted client; the one manual run with a real model is still owed)

@@ -1,0 +1,11 @@
+[package]
+name = "attest-cli"
+version = "0.1.0"
+description = "JSON command-line adapter for the Attest kernel."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+attest.workspace = true
+rusty_serde.workspace = true
