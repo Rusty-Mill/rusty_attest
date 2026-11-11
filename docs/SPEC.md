@@ -266,7 +266,7 @@ the reference for how each would work.
 
 No decision is open and no assumption remains.
 
-Two things about the dependencies are unverified. The three crates were chosen
-by reading their manifests and public functions, not by building against
-them. And the latest tag, `libs-2026.10.0`, has not been checked for all
-three, so a new tag may need cutting before the first build.
+The tag `libs-2026.10.0` contains all three crates and their first-party
+dependencies (checked 2026-11-11). One thing is unverified: the crates were
+chosen by reading their manifests and public functions, not by building
+against them.

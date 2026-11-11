@@ -1,0 +1,54 @@
+# Implementer Q&A — rusty_attest
+Questions an implementer would ask, answered from the design chat and `docs/SPEC.md`.
+The expert adds entries as questions are asked. Each answer cites its source.
+
+## Intent and scope
+- **Q:** Who uses this? **A:** AI models and agents only; no human-facing interface. [stated] Owner's first prompt: "a DBMS that was used only by ai models".
+- **Q:** Spike or meant to last? **A:** Meant to last. The kernel is the first build of a real system, so the standing test and docs rules apply. [default] D5, D8.
+- **Q:** What is done for the first slice? **A:** The seven tests in `docs/SPEC.md` § Done when. [default] D21.
+- **Q:** Can I add an MCP server, vector search or context mode now? **A:** No. Each is deferred with a trigger in `docs/SPEC.md` § Deferred. [default] D22.
+- **Q:** Can a model run inside the kernel? **A:** No. [default] D9.
+
+## Shape
+- **Q:** Library, CLI or service? **A:** A library crate plus a thin CLI adapter. No server. [default] D14, D15.
+- **Q:** Where does file I/O live? **A:** Only in `crates/attest/src/store/` and the CLI. `domain/` has none. [default] D14; rule from D8.
+- **Q:** Does it reuse an existing database project? **A:** No. It is its own repo and does not build on one. [stated] D3.
+
+## Data
+- **Q:** What is the source of truth? **A:** The envelope log plus body segments. Indexes are memory only. [default] D10, D13.
+- **Q:** Is anything ever updated in place? **A:** No. A change is a new record; an assertion is replaced by a new one that names it in `supersedes`. `docs/SPEC.md` § Objects. [default]
+- **Q:** What is the id format? **A:** Type prefix plus lsn. [default] D20.
+- **Q:** What is a snapshot? **A:** An lsn. `docs/SPEC.md` § Storage. [default]
+- **Q:** Which unknowns can a read return? **A:** Two: no evidence, and conflicting. `docs/SPEC.md` § Rulings. [default]
+
+## Behaviour and errors
+- **Q:** What happens on a bad write? **A:** The whole batch is refused and nothing is written. The refusal carries a code, the offending field and a corrected example. `docs/SPEC.md` § Write rules, § Operations. [default]
+- **Q:** What happens when two claims conflict? **A:** Both are kept and read as disputed; the receipt lists the other side. The engine never picks. [default] D17.
+- **Q:** What if the same write is sent twice? **A:** Same key and request returns the original receipt; same key with a different request is refused. [default] D18.
+- **Q:** Is there concurrency? **A:** One writer process. No async. [default] D12, D24.
+- **Q:** What if the process dies mid-write? **A:** Records after the last commit are truncated on open. Corruption before the tail refuses to open. [default] D12.
+
+## Interfaces
+- **Q:** What is the API? **A:** The nine operations in `docs/SPEC.md` § Operations, as JSON over stdin and stdout. [default] D15.
+- **Q:** Exact JSON field names, exit codes, CLI flags? **A:** Not specified. Ask the expert; these are implementation detail. [open] Q4.
+
+## Stack and dependencies
+- **Q:** Language? **A:** Rust. [stated] D7.
+- **Q:** May I add a crate from crates.io? **A:** No. Escalate. [agreed] D4.
+- **Q:** Which crates do I use for hashing, JSON and randomness? **A:** `rusty_sha2`, `rusty_serde`, `rusty_rand`. Not `rusty_json`. [agreed] D4.
+- **Q:** How do I depend on them? **A:** Git dependencies on `https://github.com/Rusty-Mill/rusty_mill`, all pinned to the same `libs-*` tag. rusty_mill `docs/adr/0013-consume-monorepo-crates-by-libs-tag.md`. [agreed] D4.
+- **Q:** Does `libs-2026.10.0` contain the three crates? **A:** Yes. The tag's tree holds `rusty_sha2`, `rusty_rand`, `rusty_serde`, and their first-party dependencies `rusty_crypto_key` and `rusty_libc` (checked 2026-11-11 with `git ls-tree`). Not checked: that they build, or that their APIs at that tag match `main`. [default]
+- **Q:** Edition and toolchain? **A:** Match rusty_mill at the pinned tag. [default] D23.
+- **Q:** First build is slow because Cargo fetches the whole monorepo. Fix it? **A:** Accept it for now; it is a first-fetch cost. No mitigation was decided. [open] Q5.
+
+## Environment and delivery
+- **Q:** Where must it run? **A:** Windows and Linux. [default] D25.
+- **Q:** CI, license, governance files? **A:** Not decided. [open] Q2, Q3.
+- **Q:** Secrets? **A:** None needed.
+
+## Quality bar
+- **Q:** Which tests? **A:** The seven acceptance tests, plus unit tests for non-trivial logic with failure and boundary cases. [stated] D8; [default] D21.
+- **Q:** Performance target? **A:** None set. Do not optimise ahead of measurement. `docs/SPEC.md` § Deferred. [default]
+
+## Sequencing
+- **Q:** What first? **A:** Confirm the three crates build from the pinned tag, then the store (framing, hash chain, recovery), then objects and catalog, then writes, then exact reads, then `describe()` and the CLI. [default] Order proposed in the design chat, not discussed.
