@@ -81,7 +81,7 @@ over the previous record's hash and these bytes.
 | `txn` | Transaction number shared by every record in one write. |
 | `kind` | evidence, assertion, derivation, intention, predicate, entity or commit. |
 | `id` | Object id, a type prefix plus the lsn, such as `as_1042`. |
-| `body` | Salted hash of the body, plus its segment and offset. |
+| `body` | Keyed hash of the body (HMAC-SHA256 under a per-object random key), plus its segment and offset. The key is stored with the body, so removing the body later also removes the means to confirm a guess. |
 | `writer`, `at` | Writer string from the adapter, and the engine's recorded time. |
 | `idem` | Idempotency key, on the first record of a transaction. |
 
@@ -108,7 +108,7 @@ and every epistemic field.
 
 | Object | Writer supplies | Engine sets |
 | --- | --- | --- |
-| Evidence | Payload bytes, media type, capture method, source locator, observed time | Id, salted hash, recorded time |
+| Evidence | Payload bytes, media type, capture method, source locator, observed time | Id, keyed hash, recorded time |
 | Assertion | Subject, predicate, value, qualifiers, optional valid interval, evidence references, optional `supersedes` | Id, recorded time, Origin, Support, Conflict, Applicability |
 | Derivation | Input references, method (rule id or model version), assumptions, output assertion ids | Id, recorded time |
 | Intention | Goal, preconditions, expiry | Id, recorded time, status proposed |
@@ -253,17 +253,20 @@ the reference for how each would work.
 | Checkpointed indexes | Open time exceeds a set threshold. |
 | Distribution | Single-node measurements show a hardware limit. |
 
-## Open decisions and assumptions
+## Decisions
 
 | Topic | Status |
 | --- | --- |
 | Name | Decided: Attest, with `rusty_attest` as the repo. The crate name on crates.io is unchecked. |
 | Storage | Decided: plain append-only segment files, no embedded engine. |
 | Location | Decided: this repo, `Rusty-Mill/rusty_attest`. |
-| Language | Assumed: Rust, following the repo name. |
-| Third-party crates | Open. Storage needs none, but hashing, JSON and the random salt do. The proposal is `sha2`, `serde`, `serde_json` and `getrandom`; the alternative is writing each by hand. |
-| Envelope encoding | Open. The proposal is JSON, which any tool or model can read directly. A binary encoding would be smaller and faster but opaque. |
+| Language | Decided: Rust. |
+| Dependencies | Decided: no external crates. Three first-party crates from `Rusty-Mill/rusty_mill`: `rusty_sha2` (SHA-256 and HMAC), `rusty_serde` (data model, JSON and derive) and `rusty_rand` (OS random bytes). They are git dependencies pinned to one `libs-*` tag, per rusty_mill ADR-0013. Not `rusty_json`, whose default features pull in `serde`. |
+| Envelope encoding | Decided: JSON, written with `rusty_serde`. Any tool or model can read the records directly. A binary encoding would be smaller and faster but opaque. |
 
-The recommendation on the two open items is to take the four crates and JSON.
-Hand-written hashing is a correctness risk for no gain, and readable records
-suit a store whose only clients are models.
+No decision is open and no assumption remains.
+
+Two things about the dependencies are unverified. The three crates were chosen
+by reading their manifests and public functions, not by building against
+them. And the latest tag, `libs-2026.10.0`, has not been checked for all
+three, so a new tag may need cutting before the first build.
