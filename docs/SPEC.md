@@ -253,7 +253,7 @@ the reference for how each would work.
 | Checkpointed indexes | Open time exceeds a set threshold. |
 | Distribution | Single-node measurements show a hardware limit. |
 
-## Open decisions and assumptions
+## Decisions and assumptions
 
 | Topic | Status |
 | --- | --- |
@@ -262,10 +262,9 @@ the reference for how each would work.
 | Location | Decided: this repo, `Rusty-Mill/rusty_attest`. |
 | Language | Assumed: Rust, following the repo name. |
 | Dependencies | Decided: no external crates. Three first-party crates from `Rusty-Mill/rusty_mill`: `rusty_sha2` (SHA-256 and HMAC), `rusty_serde` (data model, JSON and derive) and `rusty_rand` (OS random bytes). They are git dependencies pinned to one `libs-*` tag, per rusty_mill ADR-0013. Not `rusty_json`, whose default features pull in `serde`. |
-| Envelope encoding | Open. The proposal is JSON, which any tool or model can read directly. A binary encoding would be smaller and faster but opaque. |
+| Envelope encoding | Decided: JSON, written with `rusty_serde`. Any tool or model can read the records directly. A binary encoding would be smaller and faster but opaque. |
 
-The recommendation on the open item is JSON: readable records suit a store
-whose only clients are models, and `rusty_serde` already provides the format.
+No decision is open. One assumption remains: the implementation language.
 
 Two things about the dependencies are unverified. The three crates were chosen
 by reading their manifests and public functions, not by building against
