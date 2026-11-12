@@ -56,5 +56,6 @@ same time.
 - `crates/attest-mcp/`: the MCP stdio adapter.
 - `fixtures/corpus.jsonl`: the acceptance-test corpus.
 
+- [Measurement records](docs/measurements.md): the first real use and its setup.
 - [Build spec 2.0](docs/SPEC.md): the single-node kernel to build first, its
   acceptance tests, and what is deferred.
