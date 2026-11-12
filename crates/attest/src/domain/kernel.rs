@@ -90,6 +90,16 @@ impl<L: Log> Kernel<L> {
         self.respond(op_value, snapshot, result)
     }
 
+    /// The response envelope for a refusal an adapter raised before the
+    /// request reached the kernel, such as a conflicting `op` (D61, D63).
+    pub fn refuse(&self, op: &str, refusal: Refusal) -> Value {
+        let refusal = match refusal.example {
+            Some(_) => refusal,
+            None => refusal.with_example(describe::example(op)),
+        };
+        self.respond(op.into(), self.snapshot(), Err(refusal))
+    }
+
     fn respond(
         &self,
         op: Value,

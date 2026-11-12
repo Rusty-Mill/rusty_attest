@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/attest", "crates/attest-cli"]
+members = ["crates/attest", "crates/attest-cli", "crates/attest-mcp"]
 
 [workspace.package]
 edition = "2021"
