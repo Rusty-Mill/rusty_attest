@@ -287,7 +287,7 @@ pub fn describe(
 ) -> Result<Value, Refusal> {
     let (start_section, start_item) = parse_handle(handle)?;
     let header = vec![
-        ("about".to_string(), "Attest stores sourced claims in an append-only log. Send one JSON request per line: {\"op\": name, ...args}. Declare entities and predicates before writing assertions about them. Every record, commits included, takes the next lsn; object ids are a kind prefix plus that lsn, and a snapshot is the lsn of a commit. The writer is set by the adapter, not by requests. Every refusal names the field and gives an example to copy.".into()),
+        ("about".to_string(), "Attest stores sourced claims in an append-only log. A request is {\"op\": name, ...args}: one JSON line to attest-cli, or over MCP the tool of the same name with the other fields as its arguments. Declare entities and predicates before writing assertions about them. Every record, commits included, takes the next lsn; object ids are a kind prefix plus that lsn, and a snapshot is the lsn of a commit. The writer is set by the adapter, not by requests. Every refusal names the field and gives an example to copy.".into()),
     ];
     let build = |parts: &[(usize, Vec<Value>)], more: Option<String>| {
         let mut fields = header.clone();

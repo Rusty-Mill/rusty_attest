@@ -55,10 +55,11 @@ The seven tests in `docs/SPEC.md` § Done when:
 ## Acceptance — second slice: MCP adapter
 Trigger met: "A model client needs to call the kernel directly" (`docs/SPEC.md`
 § Deferred). [stated] D58. Done when (D64):
-- [ ] Dispatch unit tests (initialize and version negotiation, tools/list,
+- [x] Dispatch unit tests (initialize and version negotiation, tools/list,
   tools/call success and refusal, errors, notifications)
-- [ ] Integration test: spawn `attest-mcp`, initialize, declare_predicate,
+- [x] Integration test: spawn `attest-mcp`, initialize, declare_predicate,
   write, read_exact
-- [ ] A real MCP client (headless Claude Code with only the attest tools)
-  declares, writes and reads from the goal alone; transcript in `runs/`
-- [ ] README shows the `claude mcp add` and `.mcp.json` setup
+- [x] A real MCP client (headless Claude Code with only the attest tools)
+  declares, writes and reads from the goal alone; transcript in
+  `runs/mcp-client-2026-11-12.md`
+- [x] README shows the `claude mcp add` and `.mcp.json` setup
