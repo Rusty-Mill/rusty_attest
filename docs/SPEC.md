@@ -240,8 +240,8 @@ seen nothing but the `describe()` output.
 
 ## Deferred
 
-Nothing below is built until its trigger occurs. Concept version 1.3 remains
-the reference for how each would work.
+Nothing below is built until its trigger occurs. [Concept version 1.3](concept/v1.3.md)
+remains the reference for how each would work.
 
 | Item | Comes back when |
 | --- | --- |
