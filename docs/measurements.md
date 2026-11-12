@@ -12,6 +12,8 @@ Nano's Windows machine with one writer, `nano`. The catalog and conventions are 
 3. Keep the data dir on a local NTFS disk, not OneDrive or a network folder (D46, D56).
 4. One Claude Code session at a time: the server holds the store's lock (D59).
 5. In a new session, ask Claude to declare the three predicates below once.
+6. Declare each subject as an entity before its first write; a write with an
+   undeclared subject is refused.
 
 ## Predicates
 
@@ -33,9 +35,15 @@ Nano's Windows machine with one writer, `nano`. The catalog and conventions are 
   sha or the CI run URL, `observed_at` the run time.
 - `idem_key`: `<subject>@<commit>/<hardware>/<run time>`.
 - A rerun on the same scope with a different value reads disputed. To replace your
-  own earlier result, name it in `supersedes` (D38).
+  own earlier result, name its id in `supersedes`, a single id string such as
+  `"as_10"` (D38).
+- If the toolchain is pinned (rusty_attest's `rust-toolchain.toml`), the pinned
+  release is the `toolchain` value; no separate evidence is needed.
 
 ## Example write
+
+Illustrative: rusty_attest has no benchmarks yet. The first real record was a
+`ci.outcome` for PR #8's Windows job (2026-11-12).
 
 ```json
 {"op":"write","idem_key":"bench:attest.write_batch_100@<sha>/nano-win11-x86_64/2026-11-12T16:00:00Z","batch":[{"kind":"evidence","payload":"write_batch_100  median 182340 ns  (n=50)\n","media_type":"text/plain","capture":"tool_result","source":"cmd: cargo bench -p attest --bench write -- write_batch_100 @ <sha>","observed_at":"2026-11-12T16:00:00Z"},{"kind":"assertion","subject":"bench:attest.write_batch_100","predicate":"bench.median_ns","value":182340,"qualifiers":{"hardware":"nano-win11-x86_64","commit":"<sha>","toolchain":"1.91.0-x86_64-pc-windows-msvc"},"evidence":["#0"]},{"kind":"assertion","subject":"bench:attest.write_batch_100","predicate":"bench.samples","value":50,"qualifiers":{"hardware":"nano-win11-x86_64","commit":"<sha>","toolchain":"1.91.0-x86_64-pc-windows-msvc"},"evidence":["#0"]}]}
