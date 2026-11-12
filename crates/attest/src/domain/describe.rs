@@ -48,11 +48,13 @@ pub const ERROR_CODES: &[&str] = &[
 /// Budget used when a request gives none.
 pub const DEFAULT_BUDGET: u64 = 16_384;
 
-/// One operation: name, what it does, its arguments and an example request.
+/// One operation: name, what it does, its arguments, a JSON Schema for them
+/// (D61) and an example request.
 struct Op {
     name: &'static str,
     does: &'static str,
     args: &'static str,
+    schema: &'static str,
     example: &'static str,
 }
 
@@ -61,54 +63,63 @@ const OPS: &[Op] = &[
         name: "describe",
         does: "Returns this contract, cut to budget_bytes. Pass `more` back as `handle` for the rest.",
         args: r#"{"budget_bytes":"integer, optional, default 16384","handle":"string, optional"}"#,
+        schema: r#"{"type":"object","properties":{"budget_bytes":{"type":"integer","minimum":1,"description":"Byte budget for the response, default 16384."},"handle":{"type":"string","description":"The `more` value from a previous describe."}},"additionalProperties":false}"#,
         example: r#"{"op":"describe","budget_bytes":16384}"#,
     },
     Op {
         name: "declare_entity",
         does: "Declares an entity with exact-match aliases. Subjects and entity values must be declared.",
         args: r#"{"id":"string [a-z][a-z0-9_.:-]*","aliases":"list of strings, optional"}"#,
+        schema: r#"{"type":"object","properties":{"id":{"type":"string","description":"Entity id, [a-z][a-z0-9_.:-]*."},"aliases":{"type":"array","items":{"type":"string"},"description":"Exact-match aliases."}},"required":["id"],"additionalProperties":false}"#,
         example: r#"{"op":"declare_entity","id":"water","aliases":["H2O"]}"#,
     },
     Op {
         name: "declare_predicate",
         does: "Declares a predicate. Refused with near_matches if a similar id exists; set allow_similar to override.",
         args: r#"{"id":"string [a-z][a-z0-9_.:-]*","definition":"string","value_type":"see enums","unit":"string, optional, numbers only","cardinality":"single or multi","scope":"list of qualifier keys, optional","allow_similar":"bool, optional"}"#,
+        schema: r#"{"type":"object","properties":{"id":{"type":"string","description":"Predicate id, [a-z][a-z0-9_.:-]*."},"definition":{"type":"string","description":"One-line meaning."},"value_type":{"type":"string","enum":["string","number","bool","time","entity","json"]},"unit":{"type":"string","description":"Unit, numbers only."},"cardinality":{"type":"string","enum":["single","multi"]},"scope":{"type":"array","items":{"type":"string"},"description":"Qualifier keys that separate contexts."},"allow_similar":{"type":"boolean","description":"Declare even if a similar id exists."}},"required":["id","definition","value_type","cardinality"],"additionalProperties":false}"#,
         example: r#"{"op":"declare_predicate","id":"boiling_point","definition":"Temperature at which the subject boils.","value_type":"number","unit":"degC","cardinality":"single","scope":["pressure"]}"#,
     },
     Op {
         name: "write",
         does: "Validates and commits a batch as one transaction. \"#n\" refers to item n of the same batch. Retrying with the same idem_key returns the original receipt.",
         args: r##"{"idem_key":"string","batch":"list of objects, each with kind and the fields in object_types"}"##,
+        schema: r##"{"type":"object","properties":{"idem_key":{"type":"string","description":"Idempotency key; a retry with the same key returns the original receipt."},"batch":{"type":"array","items":{"type":"object"},"description":"Objects to commit as one transaction, each with kind and the fields describe lists under object_types. \"#n\" refers to item n."}},"required":["idem_key","batch"],"additionalProperties":false}"##,
         example: r##"{"op":"write","idem_key":"water-bp-1","batch":[{"kind":"evidence","payload":"Water boils at 100 C at 1 atm.","media_type":"text/plain","capture":"document","source":"https://example.org/water","observed_at":"2026-11-11T00:00:00Z"},{"kind":"assertion","subject":"water","predicate":"boiling_point","value":100,"qualifiers":{"pressure":"1atm"},"evidence":["#0"]}]}"##,
     },
     Op {
         name: "read_exact",
         does: "Returns every object matching the query at the snapshot, in lsn order, with a total count. Subject, predicate, qualifiers and valid_at match assertions only.",
         args: r#"{"query":{"kind":"evidence|assertion|derivation|intention, optional","subject":"optional","predicate":"optional","qualifiers":"object, optional","valid_at":"time, optional","include_superseded":"bool, default false","include_intentions":"bool, default false","limit":"1-1000, default 100","cursor":"from a previous page, optional"},"snapshot":"lsn, optional, default current"}"#,
+        schema: r#"{"type":"object","properties":{"query":{"type":"object","description":"Filters: kind, subject, predicate, qualifiers, valid_at, include_superseded, include_intentions, limit, cursor; see describe."},"snapshot":{"type":"integer","minimum":0,"description":"A commit lsn; default current."}},"additionalProperties":false}"#,
         example: r#"{"op":"read_exact","query":{"subject":"water","predicate":"boiling_point"}}"#,
     },
     Op {
         name: "get",
         does: "Returns one object with its evidence and supersession chain.",
         args: r#"{"id":"object id","snapshot":"lsn, optional"}"#,
+        schema: r#"{"type":"object","properties":{"id":{"type":"string","description":"Object id, such as as_6."},"snapshot":{"type":"integer","minimum":0,"description":"A commit lsn; default current."}},"required":["id"],"additionalProperties":false}"#,
         example: r#"{"op":"get","id":"as_6"}"#,
     },
     Op {
         name: "snapshot",
         does: "Returns the current snapshot lsn.",
         args: "{}",
+        schema: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
         example: r#"{"op":"snapshot"}"#,
     },
     Op {
         name: "verify",
         does: "Walks the hash chain and reports the first failure, if any.",
         args: "{}",
+        schema: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
         example: r#"{"op":"verify"}"#,
     },
     Op {
         name: "rebuild_indexes",
         does: "Drops the in-memory indexes and rebuilds them from the log.",
         args: "{}",
+        schema: r#"{"type":"object","properties":{},"additionalProperties":false}"#,
         example: r#"{"op":"rebuild_indexes"}"#,
     },
 ];
@@ -116,6 +127,28 @@ const OPS: &[Op] = &[
 /// Names of every operation.
 pub fn op_names() -> Vec<&'static str> {
     OPS.iter().map(|op| op.name).collect()
+}
+
+/// One operation as an adapter lists it (D61).
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpSchema {
+    /// Operation name.
+    pub name: &'static str,
+    /// What it does, as `describe()` says it.
+    pub does: &'static str,
+    /// JSON Schema for its arguments, without `op`.
+    pub schema: Value,
+}
+
+/// Every operation with its argument schema, in `describe()` order.
+pub fn op_schemas() -> Vec<OpSchema> {
+    OPS.iter()
+        .map(|op| OpSchema {
+            name: op.name,
+            does: op.does,
+            schema: parse(op.schema),
+        })
+        .collect()
 }
 
 /// A complete valid request for `op`, used in refusals.
@@ -254,7 +287,7 @@ pub fn describe(
 ) -> Result<Value, Refusal> {
     let (start_section, start_item) = parse_handle(handle)?;
     let header = vec![
-        ("about".to_string(), "Attest stores sourced claims in an append-only log. Send one JSON request per line: {\"op\": name, ...args}. Declare entities and predicates before writing assertions about them. Every record, commits included, takes the next lsn; object ids are a kind prefix plus that lsn, and a snapshot is the lsn of a commit. The writer is set by the adapter, not by requests. Every refusal names the field and gives an example to copy.".into()),
+        ("about".to_string(), "Attest stores sourced claims in an append-only log. A request is {\"op\": name, ...args}: one JSON line to attest-cli, or over MCP the tool of the same name with the other fields as its arguments. Declare entities and predicates before writing assertions about them. Every record, commits included, takes the next lsn; object ids are a kind prefix plus that lsn, and a snapshot is the lsn of a commit. The writer is set by the adapter, not by requests. Every refusal names the field and gives an example to copy.".into()),
     ];
     let build = |parts: &[(usize, Vec<Value>)], more: Option<String>| {
         let mut fields = header.clone();
@@ -332,6 +365,38 @@ fn parse_handle(handle: Option<&str>) -> Result<(usize, usize), Refusal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn keys(value: &Value) -> Vec<String> {
+        match value {
+            Value::Map(entries) => entries.iter().map(|(k, _)| k.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn schemas_name_the_same_arguments_as_args() {
+        for op in OPS {
+            let schema = parse(op.schema);
+            assert_eq!(schema.get("type").and_then(Value::as_str), Some("object"));
+            let props = schema.get("properties").map(keys).unwrap_or_default();
+            assert_eq!(props, keys(&parse(op.args)), "{}", op.name);
+        }
+    }
+
+    #[test]
+    fn schema_enums_match_the_wire_enums() {
+        let predicate = parse(OPS[2].schema);
+        let values = |field: &str| -> Vec<String> {
+            predicate["properties"][field]["enum"]
+                .as_seq()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        };
+        assert_eq!(values("value_type"), ValueType::ALL);
+        assert_eq!(values("cardinality"), Cardinality::ALL);
+    }
 
     #[test]
     fn every_example_parses_and_names_its_op() {

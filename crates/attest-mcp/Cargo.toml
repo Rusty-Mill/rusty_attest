@@ -1,0 +1,11 @@
+[package]
+name = "attest-mcp"
+version = "0.1.0"
+description = "MCP stdio adapter for the Attest kernel: one tool per operation."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+attest.workspace = true
+rusty_serde.workspace = true

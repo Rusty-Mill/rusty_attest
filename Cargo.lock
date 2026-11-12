@@ -20,6 +20,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "attest-mcp"
+version = "0.1.0"
+dependencies = [
+ "attest",
+ "rusty_serde",
+]
+
+[[package]]
 name = "rusty_atomic_file"
 version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"

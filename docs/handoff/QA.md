@@ -8,6 +8,7 @@ The expert adds entries as questions are asked. Each answer cites its source.
 - **Q:** What is done for the first slice? **A:** The seven tests in `docs/SPEC.md` § Done when. [default] D21.
 - **Q:** Can I add an MCP server, vector search or context mode now? **A:** No. Each is deferred with a trigger in `docs/SPEC.md` § Deferred. [default] D22.
 - **Q:** Can a model run inside the kernel? **A:** No. [default] D9.
+- **Q:** Is the MCP adapter still deferred? **A:** No. Its trigger is met and it is the second slice; the CLI stays. This replaces the MCP part of "Can I add an MCP server, vector search or context mode now?" above; the rest stay deferred. [stated] D58.
 
 ## Shape
 - **Q:** Library, CLI or service? **A:** A library crate plus a thin CLI adapter. No server. [default] D14, D15.
@@ -47,6 +48,7 @@ The expert adds entries as questions are asked. Each answer cites its source.
 - **Q:** Where must it run? **A:** Windows and Linux. [default] D25.
 - **Q:** CI, license, governance files? **A:** Not decided. [open] Q2, Q3.
 - **Q:** Does it build and pass on Windows? **A:** On `x86_64-pc-windows-gnu` under Wine, yes: all 39 tests pass. MSVC on real Windows is unchecked (Q10). This replaces "Windows unchecked (Q8)" in the Stack entry above. [default] D49.
+- **Q:** How is the MCP adapter built and when is it done? **A:** Crate `crates/attest-mcp`, binary `attest-mcp`, same flags as the CLI, MCP over stdio, one tool per op, kernel response as `structuredContent` plus text. Done means dispatch and integration tests plus one headless Claude Code run with only the attest tools. [default] D59 to D64.
 - **Q:** Can a subagent do the manual cold-start run with a real model? **A:** Yes, if it sees only the `describe()` output and the goal, can only talk to `attest-cli`, and its transcript is recorded. [default] D50.
 - **Q:** Has the manual cold-start run been done? **A:** Yes, on 2026-11-12 with Sonnet. It passed in 7 requests with no refusals. It counts if the subagent's tool log shows only `attest-cli` calls. Nano's own run is optional. [default] D51.
 - **Q:** Did the cold-start run meet D50's no-repo-access condition, and where is it recorded? **A:** Yes: the tool log shows only `attest-cli` calls. The transcript is `docs/handoff/runs/cold-start-2026-11-12.md`. [default] D55.

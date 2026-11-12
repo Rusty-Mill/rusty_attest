@@ -18,10 +18,13 @@ The kernel contains no model, no vector index and no ranker.
 | Idempotent, validated writes | Leases, subscriptions, dependency invalidation |
 | The rule-based conflict flag | Capabilities, namespaces, deletion |
 | Exact reads at a snapshot | Consolidation, ranking, decay, staging |
-| `describe()` and self-describing refusals | An MCP adapter, distribution |
+| `describe()` and self-describing refusals | Distribution |
+| An MCP adapter (second slice, D58) | |
 
-The client is a model, so every request and response is JSON. The only adapter
-in this build is a command-line program that reads requests on standard input.
+The client is a model, so every request and response is JSON. There are two
+adapters on the same contract: a command-line program that reads requests on
+standard input, and an MCP stdio server that exposes each operation as a tool
+(the second slice, added 2026-11-12 under D58).
 
 ## Write path
 
@@ -211,6 +214,7 @@ rusty_attest/
     src/domain/         objects, validation, conflict rule, queries (no file I/O)
     src/store/          segments, framing, recovery, hash chain
   crates/attest-cli/    JSON requests on stdin, responses on stdout
+  crates/attest-mcp/    MCP stdio server, one tool per operation
   fixtures/             the acceptance-test corpus
 ```
 
@@ -241,7 +245,7 @@ the reference for how each would work.
 
 | Item | Comes back when |
 | --- | --- |
-| MCP adapter | A model client needs to call the kernel directly. |
+| MCP adapter | Triggered 2026-11-12 (D58): built as the second slice. |
 | Context mode, budgets, manifest, resolution tiers | The kernel tests pass and a client needs reads that fit a context window. |
 | Lexical and vector indexes | Context mode is being built. |
 | Dependency invalidation, subscriptions, leases | Two agents write to the same store. |
@@ -258,7 +262,7 @@ the reference for how each would work.
 
 | Topic | Status |
 | --- | --- |
-| Name | Decided: Attest, with `rusty_attest` as the repo. The crate name on crates.io is unchecked. |
+| Name | Decided: Attest, with `rusty_attest` as the repo. The crate name `attest` is taken on crates.io by another project, so publishing would need a new name (D57). |
 | Storage | Decided: plain append-only segment files, no embedded engine. |
 | Location | Decided: this repo, `Rusty-Mill/rusty_attest`. |
 | Language | Decided: Rust. |
