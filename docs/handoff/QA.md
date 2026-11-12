@@ -46,6 +46,11 @@ The expert adds entries as questions are asked. Each answer cites its source.
 ## Environment and delivery
 - **Q:** Where must it run? **A:** Windows and Linux. [default] D25.
 - **Q:** CI, license, governance files? **A:** Not decided. [open] Q2, Q3.
+- **Q:** Does it build and pass on Windows? **A:** On `x86_64-pc-windows-gnu` under Wine, yes: all 39 tests pass. MSVC on real Windows is unchecked (Q10). This replaces "Windows unchecked (Q8)" in the Stack entry above. [default] D49.
+- **Q:** Can a subagent do the manual cold-start run with a real model? **A:** Yes, if it sees only the `describe()` output and the goal, can only talk to `attest-cli`, and its transcript is recorded. [default] D50.
+- **Q:** Has the manual cold-start run been done? **A:** Yes, on 2026-11-12 with Sonnet. It passed in 7 requests with no refusals. It counts if the subagent's tool log shows only `attest-cli` calls. Nano's own run is optional. [default] D51.
+- **Q:** Did the cold-start run meet D50's no-repo-access condition, and where is it recorded? **A:** Yes: the tool log shows only `attest-cli` calls. The transcript is `docs/handoff/runs/cold-start-2026-11-12.md`. [default] D55.
+- **Q:** Is there CI? **A:** Yes: one workflow running fmt, clippy and tests on Linux and Windows MSVC, with no governance files. This replaces the CI part of "CI, license, governance files? Not decided" above; license (Q2) and governance files (Q11) stay open. [stated] D54.
 - **Q:** Secrets? **A:** None needed.
 
 ## Quality bar

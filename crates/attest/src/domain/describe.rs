@@ -196,6 +196,10 @@ fn enums() -> Vec<Value> {
         list("capture", Capture::ALL),
         list("value_type", ValueType::ALL),
         list("cardinality", Cardinality::ALL),
+        list(
+            "conflict_rule",
+            &["single-valued predicates only: same subject and predicate, different values, equal scope qualifiers and overlapping validity read as disputed; the engine never picks a winner"],
+        ),
         list("origin", &["observed", "reported", "inferred"]),
         list("conflict_state", &["none", "disputed", "superseded"]),
         list("unknowns", &["no_evidence", "conflicting"]),
@@ -250,7 +254,7 @@ pub fn describe(
 ) -> Result<Value, Refusal> {
     let (start_section, start_item) = parse_handle(handle)?;
     let header = vec![
-        ("about".to_string(), "Attest stores sourced claims in an append-only log. Send one JSON request per line: {\"op\": name, ...args}. Every refusal names the field and gives an example to copy.".into()),
+        ("about".to_string(), "Attest stores sourced claims in an append-only log. Send one JSON request per line: {\"op\": name, ...args}. Declare entities and predicates before writing assertions about them. Every record, commits included, takes the next lsn; object ids are a kind prefix plus that lsn, and a snapshot is the lsn of a commit. The writer is set by the adapter, not by requests. Every refusal names the field and gives an example to copy.".into()),
     ];
     let build = |parts: &[(usize, Vec<Value>)], more: Option<String>| {
         let mut fields = header.clone();
