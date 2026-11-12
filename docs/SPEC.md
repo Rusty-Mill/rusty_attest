@@ -258,7 +258,7 @@ the reference for how each would work.
 
 | Topic | Status |
 | --- | --- |
-| Name | Decided: Attest, with `rusty_attest` as the repo. The crate name on crates.io is unchecked. |
+| Name | Decided: Attest, with `rusty_attest` as the repo. The crate name `attest` is taken on crates.io by another project, so publishing would need a new name (D57). |
 | Storage | Decided: plain append-only segment files, no embedded engine. |
 | Location | Decided: this repo, `Rusty-Mill/rusty_attest`. |
 | Language | Decided: Rust. |
