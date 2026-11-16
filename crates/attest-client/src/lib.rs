@@ -27,6 +27,7 @@ struct Conn {
 pub struct Client {
     addr: String,
     token: Token,
+    timeout: Duration,
     conn: Option<Conn>,
 }
 
@@ -36,8 +37,15 @@ impl Client {
         Client {
             addr: addr.into(),
             token,
+            timeout: READ_TIMEOUT,
             conn: None,
         }
+    }
+
+    /// Bounds each socket read and write to `timeout` (default [`READ_TIMEOUT`]).
+    pub fn with_timeout(mut self, timeout: Duration) -> Client {
+        self.timeout = timeout;
+        self
     }
 
     /// The credential from a token file: its first line (D80).
@@ -83,7 +91,10 @@ impl Client {
             .ok_or(Fail("unreachable", "no connection".into(), false))?;
         writeln!(conn.writer, "{line}")
             .and_then(|()| conn.writer.flush())
-            .map_err(|e| Fail("unreachable", e.to_string(), true))?;
+            .map_err(|e| match is_timeout(&e) {
+                true => Fail("timeout", "no progress sending the request".into(), true),
+                false => Fail("unreachable", e.to_string(), true),
+            })?;
         match wire::read_line(&mut conn.reader) {
             Ok(Some(reply)) => Ok(reply),
             Ok(None) => Err(Fail(
@@ -100,7 +111,8 @@ impl Client {
             |e: std::io::Error| Fail("unreachable", format!("{}: {e}", self.addr), false);
         let stream = TcpStream::connect(&self.addr).map_err(unreachable)?;
         stream
-            .set_read_timeout(Some(READ_TIMEOUT))
+            .set_read_timeout(Some(self.timeout))
+            .and_then(|()| stream.set_write_timeout(Some(self.timeout)))
             .map_err(unreachable)?;
         let writer = stream.try_clone().map_err(unreachable)?;
         let mut conn = Conn {
@@ -178,7 +190,7 @@ fn line_fail(err: LineError, sent: bool) -> Fail {
         LineError::Encoding => Fail("protocol_mismatch", "reply is not UTF-8".into(), sent),
         LineError::Io(e) if is_timeout(&e) => Fail(
             "timeout",
-            format!("no reply in {}s", READ_TIMEOUT.as_secs()),
+            "no progress within the timeout".to_string(),
             sent,
         ),
         LineError::Io(e) => Fail("unreachable", e.to_string(), sent),
@@ -230,5 +242,34 @@ mod tests {
         assert_eq!(read["error"]["code"].as_str(), Some("unreachable"));
         let write = c.request(r#"{"op":"write","batch":[]}"#);
         assert!(write.contains("unreachable") && !write.contains("outcome unknown"));
+    }
+
+    /// A daemon that completes the handshake and then never reads.
+    fn mute_daemon() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut out = stream;
+            writeln!(out, r#"{{"hello":"attest","protocol":1,"nonce":"n"}}"#).unwrap();
+            wire::read_line(&mut reader).unwrap();
+            writeln!(out, r#"{{"ok":true}}"#).unwrap();
+            std::thread::sleep(Duration::from_secs(30));
+        });
+        addr
+    }
+
+    #[test]
+    fn a_blocked_request_write_times_out_instead_of_hanging() {
+        let token = Token {
+            writer: "w".into(),
+            secret: "a".repeat(64),
+        };
+        let mut c = Client::new(mute_daemon(), token).with_timeout(Duration::from_millis(300));
+        // Far more than any socket buffer holds, so the send itself blocks.
+        let big = format!(r#"{{"op":"describe","pad":"{}"}}"#, "x".repeat(64 << 20));
+        let r: Value = rusty_serde::json::from_str(&c.request(&big)).unwrap();
+        assert_eq!(r["error"]["code"].as_str(), Some("timeout"), "{r:?}");
     }
 }
