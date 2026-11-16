@@ -119,3 +119,77 @@ fn a_locked_store_exits_1_with_the_error_on_stderr() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("\"locked\""));
 }
+
+#[test]
+fn remote_mode_is_a_thin_client_of_the_daemon() {
+    let dir = TempDir::new("remote");
+    let tokens = dir.0.join("tokens");
+    let secret = "d".repeat(64);
+    std::fs::write(&tokens, format!("cloud:{secret}\n")).unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let kernel = attest::Kernel::open(attest::store::MemoryLog::new()).unwrap();
+    let file = tokens.clone();
+    std::thread::spawn(move || attest_daemon::serve(listener, kernel, file));
+    let input = [
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"declare_entity","arguments":{"id":"water"}}}"#,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_exact","arguments":{"query":{"subject":"water"}}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"write","arguments":{"op":"read_exact"}}}"#,
+    ]
+    .join("\n");
+    let output = run(
+        &["--remote", &addr, "--token-file", tokens.to_str().unwrap()],
+        &input,
+    );
+    assert!(output.status.success(), "{output:?}");
+    let got = replies(&output);
+    assert_eq!(
+        got[0]["result"]["isError"].as_bool(),
+        Some(false),
+        "{}",
+        got[0]
+    );
+    assert_eq!(
+        got[1]["result"]["structuredContent"]["ok"].as_bool(),
+        Some(true)
+    );
+    // An adapter-side refusal still carries the kernel shape (D61).
+    assert_eq!(got[2]["result"]["isError"].as_bool(), Some(true));
+    assert_eq!(
+        got[2]["result"]["structuredContent"]["error"]["code"].as_str(),
+        Some("unknown_field")
+    );
+}
+
+#[test]
+fn remote_mode_without_a_daemon_returns_unreachable_not_a_crash() {
+    let dir = TempDir::new("nodaemon");
+    let tokens = dir.0.join("tokens");
+    std::fs::write(&tokens, format!("w:{}\n", "e".repeat(64))).unwrap();
+    let input = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"describe","arguments":{}}}"#;
+    let output = run(
+        &[
+            "--remote",
+            "127.0.0.1:1",
+            "--token-file",
+            tokens.to_str().unwrap(),
+        ],
+        input,
+    );
+    assert!(output.status.success());
+    let r = &replies(&output)[0]["result"];
+    assert_eq!(r["isError"].as_bool(), Some(true));
+    assert_eq!(
+        r["structuredContent"]["error"]["code"].as_str(),
+        Some("unreachable")
+    );
+}
+
+#[test]
+fn remote_with_a_writer_flag_is_a_usage_error() {
+    let output = run(
+        &["--remote", "h:1", "--token-file", "t", "--writer", "w"],
+        "",
+    );
+    assert_eq!(output.status.code(), Some(2));
+}

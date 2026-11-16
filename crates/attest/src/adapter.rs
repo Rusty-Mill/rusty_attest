@@ -2,6 +2,8 @@
 //!
 //! Kept outside [`crate::domain`] because the clock is I/O.
 
+pub mod wire;
+
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 

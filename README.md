@@ -4,8 +4,8 @@ Attest is a database for AI-model clients: an append-only log of sourced
 claims, where nothing is stored without evidence and nothing is edited in
 place.
 
-Status: the kernel (first slice) and its MCP adapter (second slice) are
-built. Tests run in CI on Linux and Windows (MSVC).
+Status: the kernel (first slice), its MCP adapter (second slice) and the
+remote daemon (D77 to D84, `docs/remote.md`) are built. Tests run in CI on Linux and Windows (MSVC).
 
 ```
 cargo test --workspace

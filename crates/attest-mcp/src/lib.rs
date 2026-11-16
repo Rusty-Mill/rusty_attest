@@ -8,8 +8,59 @@
 use attest::domain::describe::{op_schemas, OpSchema};
 use attest::domain::json::{obj, to_json};
 use attest::domain::refusal::Refusal;
+pub mod mode;
+
 use attest::{Ctx, Kernel, Log};
 use rusty_serde::Value;
+
+/// Where a tool call goes: the local kernel, or a remote daemon (D81).
+pub trait Backend {
+    /// Runs one kernel request and returns the kernel response.
+    fn call(&mut self, request: &Value) -> Value;
+    /// The response for a refusal raised before the request was sent.
+    fn refuse(&mut self, op: &str, refusal: Refusal) -> Value;
+}
+
+/// The in-process kernel with the writer and clock of one request.
+pub struct Local<'a, L: Log> {
+    kernel: &'a mut Kernel<L>,
+    ctx: &'a Ctx<'a>,
+}
+
+impl<L: Log> Backend for Local<'_, L> {
+    fn call(&mut self, request: &Value) -> Value {
+        self.kernel.handle(request, self.ctx)
+    }
+
+    fn refuse(&mut self, op: &str, refusal: Refusal) -> Value {
+        self.kernel.refuse(op, refusal)
+    }
+}
+
+/// A remote daemon through `attest-client`; transport failures come back as
+/// refusals in the kernel's shape (D82).
+pub struct Remote(pub attest_client::Client);
+
+impl Backend for Remote {
+    fn call(&mut self, request: &Value) -> Value {
+        let reply = self.0.request(&to_json(request));
+        rusty_serde::json::from_str(&reply).unwrap_or_else(|_| {
+            attest::adapter::wire::refusal("protocol_mismatch", "daemon sent invalid JSON")
+        })
+    }
+
+    fn refuse(&mut self, op: &str, refusal: Refusal) -> Value {
+        let refusal = match refusal.example {
+            Some(_) => refusal,
+            None => refusal.with_example(attest::domain::describe::example(op)),
+        };
+        obj([
+            ("ok", false.into()),
+            ("op", op.into()),
+            ("error", refusal.to_value()),
+        ])
+    }
+}
 
 /// MCP revisions this server speaks, newest first (D60).
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -25,8 +76,13 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
-/// Handles one line from the client; returns the reply line, if any.
+/// Handles one line against the local kernel; returns the reply line, if any.
 pub fn handle_line<L: Log>(kernel: &mut Kernel<L>, line: &str, ctx: &Ctx) -> Option<String> {
+    handle_line_with(&mut Local { kernel, ctx }, line)
+}
+
+/// Handles one line from the client; returns the reply line, if any.
+pub fn handle_line_with<B: Backend>(backend: &mut B, line: &str) -> Option<String> {
     let reply = match rusty_serde::json::from_str::<Value>(line) {
         Err(err) => Some(error(
             Value::Null,
@@ -38,14 +94,19 @@ pub fn handle_line<L: Log>(kernel: &mut Kernel<L>, line: &str, ctx: &Ctx) -> Opt
             INVALID_REQUEST,
             "batches are not supported; send one message per line",
         )),
-        Ok(message) => handle(kernel, &message, ctx),
+        Ok(message) => handle_with(backend, &message),
     };
     reply.map(|r| to_json(&r))
 }
 
+/// Handles one parsed message against the local kernel.
+pub fn handle<L: Log>(kernel: &mut Kernel<L>, message: &Value, ctx: &Ctx) -> Option<Value> {
+    handle_with(&mut Local { kernel, ctx }, message)
+}
+
 /// Handles one parsed message. Notifications and client responses (no `id`,
 /// or no `method`) get no reply.
-pub fn handle<L: Log>(kernel: &mut Kernel<L>, message: &Value, ctx: &Ctx) -> Option<Value> {
+pub fn handle_with<B: Backend>(backend: &mut B, message: &Value) -> Option<Value> {
     let id = message.get("id")?.clone();
     if message.get("method").is_none()
         && (message.get("result").is_some() || message.get("error").is_some())
@@ -73,7 +134,7 @@ pub fn handle<L: Log>(kernel: &mut Kernel<L>, message: &Value, ctx: &Ctx) -> Opt
         "initialize" => Ok(initialize(params)),
         "ping" => Ok(Value::Map(Vec::new())),
         "tools/list" => Ok(obj([("tools", tools().into())])),
-        "tools/call" => call(kernel, params, ctx),
+        "tools/call" => call(backend, params),
         other => Err((METHOD_NOT_FOUND, format!("unknown method `{other}`"))),
     };
     Some(match result {
@@ -130,7 +191,7 @@ fn tool(op: OpSchema) -> Value {
     ])
 }
 
-fn call<L: Log>(kernel: &mut Kernel<L>, params: &Value, ctx: &Ctx) -> Result<Value, (i64, String)> {
+fn call<B: Backend>(backend: &mut B, params: &Value) -> Result<Value, (i64, String)> {
     let name = params.get("name").and_then(Value::as_str).ok_or((
         INVALID_PARAMS,
         "`params.name` must be a tool name".to_string(),
@@ -149,8 +210,8 @@ fn call<L: Log>(kernel: &mut Kernel<L>, params: &Value, ctx: &Ctx) -> Result<Val
         }
     };
     let response = match request(name, args) {
-        Ok(request) => kernel.handle(&request, ctx),
-        Err(refusal) => kernel.refuse(name, refusal),
+        Ok(request) => backend.call(&request),
+        Err(refusal) => backend.refuse(name, refusal),
     };
     Ok(tool_result(response))
 }

@@ -8,4 +8,9 @@ publish.workspace = true
 
 [dependencies]
 attest.workspace = true
+attest-client.workspace = true
 rusty_serde.workspace = true
+
+[dev-dependencies]
+attest-daemon.workspace = true
+attest.workspace = true
