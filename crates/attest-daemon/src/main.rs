@@ -53,6 +53,8 @@ fn new_token(writer: &str, file: &Path) -> Result<(), String> {
     let mut out = options
         .open(file)
         .map_err(|e| format!("{}: {e}", file.display()))?;
+    // Check the opened handle before any secret is written (D80).
+    check_private(&out, file)?;
     writeln!(out, "{writer}:{secret}").map_err(|e| e.to_string())?;
     println!("{writer}:{secret}");
     Ok(())
@@ -73,30 +75,41 @@ fn serve(data_dir: &Path, listen: std::net::SocketAddr, token_file: &Path) -> Re
     attest_daemon::serve(listener, kernel, token_file.to_path_buf()).map_err(|e| e.to_string())
 }
 
-/// The file must hold a valid credential, and on Unix be private (D80).
-fn check_token_file(file: &Path) -> Result<(), String> {
-    let text = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
-    if wire::parse_tokens(&text)?.is_empty() {
-        return Err("token file is empty; create one with --new-token".into());
-    }
+/// Refuses a token file that group or others can access (Unix; elsewhere a warning).
+fn check_private(file: &std::fs::File, path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(file)
+        let mode = file
+            .metadata()
             .map_err(|e| e.to_string())?
             .permissions()
             .mode();
         if mode & 0o077 != 0 {
             return Err(format!(
                 "{} must not be group or world accessible (chmod 600)",
-                file.display()
+                path.display()
             ));
         }
     }
     #[cfg(not(unix))]
-    eprintln!(
-        "attest-daemon: warning: cannot check that {} is private",
-        file.display()
-    );
+    {
+        let _ = file;
+        eprintln!(
+            "attest-daemon: warning: cannot check that {} is private",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// The file must hold a valid credential and be private (D80).
+fn check_token_file(path: &Path) -> Result<(), String> {
+    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    check_private(&file, path)?;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if wire::parse_tokens(&text)?.is_empty() {
+        return Err("token file is empty; create one with --new-token".into());
+    }
     Ok(())
 }

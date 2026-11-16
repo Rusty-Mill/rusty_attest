@@ -10,7 +10,7 @@ use std::time::Duration;
 use attest::adapter::wire::{self, LineError, Token, PROTOCOL};
 use rusty_serde::Value;
 
-/// Read timeout for a reply (D82).
+/// Read and write timeout for a reply (D82).
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// A transport failure: refusal code, what happened, and whether the request

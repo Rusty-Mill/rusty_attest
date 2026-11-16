@@ -28,6 +28,10 @@ struct Daemon {
 
 impl Daemon {
     fn start(tokens: &[Token]) -> Daemon {
+        Daemon::start_with(tokens, attest_daemon::Limits::default())
+    }
+
+    fn start_with(tokens: &[Token], limits: attest_daemon::Limits) -> Daemon {
         let file = std::env::temp_dir().join(format!(
             "attest-daemon-{}-{}.tokens",
             std::process::id(),
@@ -40,7 +44,7 @@ impl Daemon {
         };
         d.set_tokens(tokens);
         let (kernel, tokens) = (Kernel::open(MemoryLog::new()).unwrap(), d.file.clone());
-        thread::spawn(move || attest_daemon::serve(listener, kernel, tokens));
+        thread::spawn(move || attest_daemon::serve_with(listener, kernel, tokens, limits));
         d
     }
 
@@ -182,4 +186,97 @@ fn retry_with_idem_key_returns_the_original_receipt() {
 
 fn to_text(v: &Value) -> String {
     attest::domain::json::to_json(v)
+}
+
+fn snapshot(c: &mut Client) -> u64 {
+    json(&c.request(r#"{"op":"snapshot"}"#))["snapshot"]
+        .as_u64()
+        .unwrap()
+}
+
+#[test]
+fn revoking_or_rotating_a_credential_cuts_off_a_live_connection() {
+    let d = Daemon::start(&[token("nano", 'a'), token("watch", 'c')]);
+    let mut live = d.client(token("nano", 'a'));
+    declare(&mut live);
+    let mut watch = d.client(token("watch", 'c'));
+    let before = snapshot(&mut watch);
+    assert_eq!(
+        json(&live.request(r#"{"op":"describe"}"#))["ok"].as_bool(),
+        Some(true)
+    );
+
+    // Rotation: same writer, new secret. The old session must not survive.
+    d.set_tokens(&[token("nano", 'b'), token("watch", 'c')]);
+    for line in [
+        r#"{"op":"describe"}"#.to_string(),
+        write_req("late", "bench:x.y", 1),
+    ] {
+        let r = json(&live.request(&line));
+        assert_eq!(r["error"]["code"].as_str(), Some("unauthorized"), "{r:?}");
+    }
+    assert_eq!(
+        snapshot(&mut watch),
+        before,
+        "a refused write committed nothing"
+    );
+
+    // The new secret works; removing the line cuts that session too.
+    let mut rotated = d.client(token("nano", 'b'));
+    assert_eq!(
+        json(&rotated.request(r#"{"op":"describe"}"#))["ok"].as_bool(),
+        Some(true)
+    );
+    d.set_tokens(&[token("watch", 'c')]);
+    let r = json(&rotated.request(&write_req("later", "bench:x.y", 2)));
+    assert_eq!(r["error"]["code"].as_str(), Some("unauthorized"), "{r:?}");
+    assert_eq!(snapshot(&mut watch), before);
+}
+
+#[test]
+fn a_peer_that_stops_reading_releases_its_slot() {
+    let limits = attest_daemon::Limits {
+        idle: std::time::Duration::from_secs(60),
+        write: std::time::Duration::from_millis(300),
+    };
+    let d = Daemon::start_with(&[token("nano", 'a')], limits);
+    let stream = TcpStream::connect(d.addr).unwrap();
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let hello = json(&wire::read_line(&mut reader).unwrap().unwrap());
+    let nonce = hello["nonce"].as_str().unwrap();
+    let mac = wire::mac(&token("nano", 'a').secret, nonce);
+    let mut out = stream;
+    writeln!(
+        out,
+        r#"{{"auth":{{"writer":"nano","mac":"{mac}"}},"protocol":1}}"#
+    )
+    .unwrap();
+    assert_eq!(
+        json(&wire::read_line(&mut reader).unwrap().unwrap())["ok"].as_bool(),
+        Some(true)
+    );
+    // Ask for far more output than the socket buffers hold, and never read it.
+    let flood = thread::spawn(move || {
+        for _ in 0..20_000 {
+            if writeln!(out, r#"{{"op":"describe"}}"#).is_err() {
+                break;
+            }
+        }
+        out
+    });
+    let mut probe = d.client(token("nano", 'a'));
+    let connections = || json(&probe_status(&d))["connections"].as_u64().unwrap();
+    let _ = &mut probe;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while connections() > 1 && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert_eq!(connections(), 1, "the stalled connection must be dropped");
+    drop(reader);
+    let _ = flood.join();
+}
+
+fn probe_status(d: &Daemon) -> String {
+    d.client(token("nano", 'a'))
+        .request(r#"{"daemon":"status"}"#)
 }

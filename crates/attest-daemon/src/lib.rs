@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use attest::adapter::now;
-use attest::adapter::wire::{self, LineError, PROTOCOL};
+use attest::adapter::wire::{self, LineError, Token, PROTOCOL};
 use attest::domain::json::to_json;
 use attest::{Ctx, Kernel, Log};
 use rusty_serde::Value;
@@ -26,6 +26,27 @@ pub const MAX_CONNS: usize = 64;
 pub const IDLE: Duration = Duration::from_secs(600);
 /// Time a client has to finish the handshake.
 const HANDSHAKE: Duration = Duration::from_secs(10);
+/// A reply that makes no write progress for this long drops the connection,
+/// so a peer that stops reading cannot hold a slot.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Per-connection time limits.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Close after this long without a request.
+    pub idle: Duration,
+    /// Close when a write makes no progress for this long.
+    pub write: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            idle: IDLE,
+            write: WRITE_TIMEOUT,
+        }
+    }
+}
 
 struct Job {
     writer: String,
@@ -40,6 +61,7 @@ struct Shared {
     conns: AtomicUsize,
     started: Instant,
     tokens: PathBuf,
+    limits: Limits,
 }
 
 /// Serves `listener` forever. `kernel` is moved onto the kernel thread.
@@ -47,6 +69,16 @@ pub fn serve<L: Log + Send + 'static>(
     listener: TcpListener,
     kernel: Kernel<L>,
     tokens: PathBuf,
+) -> io::Result<()> {
+    serve_with(listener, kernel, tokens, Limits::default())
+}
+
+/// [`serve`] with explicit time limits.
+pub fn serve_with<L: Log + Send + 'static>(
+    listener: TcpListener,
+    kernel: Kernel<L>,
+    tokens: PathBuf,
+    limits: Limits,
 ) -> io::Result<()> {
     let (queue, jobs) = sync_channel::<Job>(QUEUE);
     let shared = Arc::new(Shared {
@@ -56,6 +88,7 @@ pub fn serve<L: Log + Send + 'static>(
         conns: AtomicUsize::new(0),
         started: Instant::now(),
         tokens,
+        limits,
     });
     let state = shared.clone();
     std::thread::spawn(move || kernel_loop(kernel, jobs, &state));
@@ -63,6 +96,7 @@ pub fn serve<L: Log + Send + 'static>(
         let Ok(stream) = stream else { continue };
         if shared.conns.fetch_add(1, Relaxed) >= MAX_CONNS {
             shared.conns.fetch_sub(1, Relaxed);
+            let _ = stream.set_write_timeout(Some(limits.write));
             let _ = refuse(&stream, "busy", "too many connections");
             continue;
         }
@@ -94,12 +128,13 @@ fn refuse(mut stream: &TcpStream, code: &'static str, message: &str) -> io::Resu
 
 fn connection(stream: TcpStream, sh: &Shared) -> io::Result<()> {
     stream.set_read_timeout(Some(HANDSHAKE))?;
+    stream.set_write_timeout(Some(sh.limits.write))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut out = stream;
-    let Some(writer) = handshake(&mut reader, &mut out, sh)? else {
+    let Some(token) = handshake(&mut reader, &mut out, sh)? else {
         return Ok(());
     };
-    out.set_read_timeout(Some(IDLE))?;
+    out.set_read_timeout(Some(sh.limits.idle))?;
     let (reply_tx, replies) = channel::<String>();
     loop {
         let line = match wire::read_line(&mut reader) {
@@ -111,10 +146,14 @@ fn connection(stream: TcpStream, sh: &Shared) -> io::Result<()> {
         if line.trim().is_empty() {
             continue;
         }
+        // Revocation or rotation takes effect on the next request (D80).
+        if lookup(&sh.tokens, &token.writer).as_ref() != Some(&token) {
+            return refuse(&out, "unauthorized", "credential revoked or replaced");
+        }
         let reply = if is_status(&line) {
             status(sh)
         } else {
-            submit(sh, &writer, line, &reply_tx, &replies)
+            submit(sh, &token.writer, line, &reply_tx, &replies)
         };
         writeln!(out, "{reply}")?;
     }
@@ -125,7 +164,7 @@ fn handshake(
     reader: &mut BufReader<TcpStream>,
     out: &mut TcpStream,
     sh: &Shared,
-) -> io::Result<Option<String>> {
+) -> io::Result<Option<Token>> {
     let nonce = wire::random_hex(16).map_err(io::Error::other)?;
     let hello = obj([
         ("hello", "attest".into()),
@@ -149,41 +188,45 @@ fn handshake(
         .and_then(|a| a.get("mac"))
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let Some(writer) = claimed.filter(|w| authenticate(&sh.tokens, w, &nonce, mac)) else {
+    let Some(token) = claimed.and_then(|w| authenticate(&sh.tokens, w, &nonce, mac)) else {
         return deny(out, "unauthorized");
     };
     let ack = obj([
         ("ok", true.into()),
-        ("writer", writer.into()),
+        ("writer", token.writer.as_str().into()),
         ("protocol", PROTOCOL.into()),
         ("snapshot", sh.snapshot.load(Relaxed).into()),
     ]);
     writeln!(out, "{}", to_json(&ack))?;
-    Ok(Some(writer.to_string()))
+    Ok(Some(token))
 }
 
-fn deny(out: &mut TcpStream, code: &str) -> io::Result<Option<String>> {
+fn deny(out: &mut TcpStream, code: &str) -> io::Result<Option<Token>> {
     let body = obj([("ok", false.into()), ("code", code.into())]);
     writeln!(out, "{}", to_json(&body))?;
     Ok(None)
 }
 
-/// Whether `writer` holds a credential whose MAC over `nonce` is `mac`. The
-/// file is read afresh each time, so removing a line revokes (D80).
-fn authenticate(file: &PathBuf, writer: &str, nonce: &str, mac: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        return false;
-    };
+/// The credential for `writer`, read afresh from the file each time so a
+/// removed or replaced line takes effect without a restart (D80).
+fn lookup(file: &PathBuf, writer: &str) -> Option<Token> {
+    let text = std::fs::read_to_string(file).ok()?;
     let tokens = match wire::parse_tokens(&text) {
         Ok(tokens) => tokens,
         Err(err) => {
             eprintln!("attest-daemon: {err}");
-            return false;
+            return None;
         }
     };
-    let found = tokens.iter().find(|t| t.writer == writer);
-    let secret = found.map_or("0".repeat(64), |t| t.secret.clone());
-    wire::ct_eq(&wire::mac(&secret, nonce), mac) && found.is_some()
+    tokens.into_iter().find(|t| t.writer == writer)
+}
+
+/// The credential if `writer` holds one whose MAC over `nonce` is `mac`.
+fn authenticate(file: &PathBuf, writer: &str, nonce: &str, mac: &str) -> Option<Token> {
+    let found = lookup(file, writer);
+    let secret = found.as_ref().map_or("0".repeat(64), |t| t.secret.clone());
+    let ok = wire::ct_eq(&wire::mac(&secret, nonce), mac);
+    found.filter(|_| ok)
 }
 
 fn submit(
