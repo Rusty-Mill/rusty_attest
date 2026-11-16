@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/attest", "crates/attest-cli", "crates/attest-mcp"]
+members = ["crates/attest", "crates/attest-cli", "crates/attest-mcp", "crates/attest-daemon", "crates/attest-client"]
 
 [workspace.package]
 edition = "2021"
@@ -9,6 +9,8 @@ publish = false
 
 [workspace.dependencies]
 attest = { path = "crates/attest" }
+attest-client = { path = "crates/attest-client" }
+attest-daemon = { path = "crates/attest-daemon" }
 rusty_sha2 = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
 rusty_serde = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
 rusty_rand = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }

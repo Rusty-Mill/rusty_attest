@@ -20,10 +20,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "attest-client"
+version = "0.1.0"
+dependencies = [
+ "attest",
+ "rusty_serde",
+]
+
+[[package]]
+name = "attest-daemon"
+version = "0.1.0"
+dependencies = [
+ "attest",
+ "attest-client",
+ "rusty_serde",
+]
+
+[[package]]
 name = "attest-mcp"
 version = "0.1.0"
 dependencies = [
  "attest",
+ "attest-client",
+ "attest-daemon",
  "rusty_serde",
 ]
 

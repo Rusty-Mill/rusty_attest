@@ -1,0 +1,11 @@
+[package]
+name = "attest-client"
+version = "0.1.0"
+description = "Client for the Attest daemon: connect, authenticate, send request lines."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+attest.workspace = true
+rusty_serde.workspace = true
