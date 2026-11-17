@@ -79,6 +79,7 @@ fn serve(
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
     let bound = listener.local_addr().map_err(|e| e.to_string())?;
     let daemon = Daemon::start(kernel, token_file.to_path_buf(), Limits::default());
+    daemon.split_connections(http.is_some());
     println!("listening {bound}");
     if let Some(http) = http {
         let options = HttpOptions {

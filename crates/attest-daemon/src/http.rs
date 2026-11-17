@@ -17,7 +17,7 @@ use rusty_mcp_server::{CallContext, HttpConfig, HttpHandler, Server};
 use rusty_serde::Value;
 use rusty_serve::{Limits as ServeLimits, Request, Response, SharedHandler};
 
-use crate::{Daemon, Shared, MAX_CONNS};
+use crate::{conn_share, Daemon, Shared};
 
 /// Where MCP is served (D88).
 pub const MCP_PATH: &str = "/mcp";
@@ -56,7 +56,7 @@ impl Daemon {
             mcp,
         };
         let limits = ServeLimits {
-            max_connections: MAX_CONNS,
+            max_connections: conn_share(true),
             max_body_bytes: MAX_BODY,
             idle_timeout: self.shared.limits.write,
         };

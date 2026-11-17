@@ -23,6 +23,17 @@ use rusty_serde::Value;
 pub const QUEUE: usize = 256;
 /// Simultaneous connections (D82).
 pub const MAX_CONNS: usize = 64;
+
+/// Each listener's share of the [`MAX_CONNS`] total (D96): all of it when one
+/// listener runs, half when both do, so the daemon never holds more than the
+/// total. `rusty_serve` keeps its own count, so the budget is divided, not shared.
+pub const fn conn_share(http_on: bool) -> usize {
+    if http_on {
+        MAX_CONNS / 2
+    } else {
+        MAX_CONNS
+    }
+}
 /// A connection with no request for this long is closed (D82).
 pub const IDLE: Duration = Duration::from_secs(600);
 /// Time a client has to finish the handshake.
@@ -60,6 +71,8 @@ struct Shared {
     depth: AtomicUsize,
     snapshot: AtomicU64,
     conns: AtomicUsize,
+    /// TCP connections admitted at once (D96).
+    share: AtomicUsize,
     started: Instant,
     tokens: PathBuf,
     limits: Limits,
@@ -84,6 +97,7 @@ impl Daemon {
             depth: AtomicUsize::new(0),
             snapshot: AtomicU64::new(kernel.snapshot()),
             conns: AtomicUsize::new(0),
+            share: AtomicUsize::new(MAX_CONNS),
             started: Instant::now(),
             tokens,
             limits,
@@ -93,12 +107,18 @@ impl Daemon {
         Daemon { shared }
     }
 
+    /// Divides the connection cap between the listeners that will run (D96).
+    /// Call before serving; `http_on` is whether `--http` is given.
+    pub fn split_connections(&self, http_on: bool) {
+        self.shared.share.store(conn_share(http_on), Relaxed);
+    }
+
     /// Serves the line protocol on `listener` forever (D79).
     pub fn serve_tcp(&self, listener: TcpListener) -> io::Result<()> {
         let shared = &self.shared;
         for stream in listener.incoming() {
             let Ok(stream) = stream else { continue };
-            if shared.conns.fetch_add(1, Relaxed) >= MAX_CONNS {
+            if shared.conns.fetch_add(1, Relaxed) >= shared.share.load(Relaxed) {
                 shared.conns.fetch_sub(1, Relaxed);
                 let _ = stream.set_write_timeout(Some(shared.limits.write));
                 let _ = refuse(&stream, "busy", "too many connections");
@@ -302,6 +322,7 @@ fn status(sh: &Shared) -> String {
         ("protocol", PROTOCOL.into()),
         ("snapshot", sh.snapshot.load(Relaxed).into()),
         ("queue_depth", (sh.depth.load(Relaxed) as u64).into()),
+        // TCP connections only; HTTP keeps its own count (D96).
         ("connections", (sh.conns.load(Relaxed) as u64).into()),
         ("uptime_s", sh.started.elapsed().as_secs().into()),
     ]))
@@ -309,4 +330,15 @@ fn status(sh: &Shared) -> String {
 
 fn obj<const N: usize>(fields: [(&str, Value); N]) -> Value {
     attest::domain::json::obj(fields)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_listeners_never_hold_more_than_the_total() {
+        assert_eq!(conn_share(false), MAX_CONNS);
+        assert_eq!(conn_share(true) * 2, MAX_CONNS);
+    }
 }
