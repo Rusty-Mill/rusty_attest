@@ -14,6 +14,8 @@ pub enum Command {
         listen: SocketAddr,
         /// Credentials file.
         token_file: PathBuf,
+        /// The HTTP MCP listener, when asked for (D86).
+        http: Option<Http>,
     },
     /// Append a credential for `writer` to the token file and print it.
     NewToken {
@@ -24,12 +26,24 @@ pub enum Command {
     },
 }
 
+/// The `--http` listener's settings (D88).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Http {
+    /// Address to bind.
+    pub addr: SocketAddr,
+    /// `Host` values accepted; empty means loopback names only.
+    pub hosts: Vec<String>,
+    /// `Origin` values accepted.
+    pub origins: Vec<String>,
+}
+
 /// The usage line.
-pub const USAGE: &str = "usage: attest-daemon --data-dir <path> --listen <ip:port> --token-file <path> [--allow-any-interface]\n       attest-daemon --new-token <writer> --token-file <path>";
+pub const USAGE: &str = "usage: attest-daemon --data-dir <path> --listen <ip:port> --token-file <path> [--http <ip:port> [--http-host <name>]... [--http-origin <url>]...] [--allow-any-interface]\n       attest-daemon --new-token <writer> --token-file <path>";
 
 /// Parses the flags after the program name.
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let (mut data_dir, mut listen, mut token_file, mut new_token) = (None, None, None, None);
+    let (mut http, mut hosts, mut origins) = (None, Vec::new(), Vec::new());
     let mut any = false;
     let mut args = args;
     while let Some(flag) = args.next() {
@@ -37,7 +51,20 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             any = true;
             continue;
         }
+        if flag == "--http-host" || flag == "--http-origin" {
+            let value = args
+                .next()
+                .ok_or_else(|| format!("`{flag}` needs a value"))?;
+            let list = if flag == "--http-host" {
+                &mut hosts
+            } else {
+                &mut origins
+            };
+            list.push(value);
+            continue;
+        }
         let slot = match flag.as_str() {
+            "--http" => &mut http,
             "--data-dir" => &mut data_dir,
             "--listen" => &mut listen,
             "--token-file" => &mut token_file,
@@ -69,10 +96,38 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     if listen.ip().is_unspecified() && !any {
         return Err("refusing to listen on every interface; bind the mesh address, or pass `--allow-any-interface`".into());
     }
+    let http = match http {
+        Some(addr) => Some(http_settings(&addr, hosts, origins, any)?),
+        None if hosts.is_empty() && origins.is_empty() => None,
+        None => return Err("`--http-host` and `--http-origin` need `--http`".into()),
+    };
     Ok(Command::Serve {
         data_dir,
         listen,
         token_file,
+        http,
+    })
+}
+
+fn http_settings(
+    addr: &str,
+    hosts: Vec<String>,
+    origins: Vec<String>,
+    any: bool,
+) -> Result<Http, String> {
+    let addr: SocketAddr = addr
+        .parse()
+        .map_err(|e| format!("`--http` must be <ip>:<port>: {e}"))?;
+    if addr.ip().is_unspecified() && !any {
+        return Err("refusing to serve HTTP on every interface; bind one address, or pass `--allow-any-interface`".into());
+    }
+    if !addr.ip().is_loopback() && hosts.is_empty() {
+        return Err("`--http` on a non-loopback address needs `--http-host <name>`".into());
+    }
+    Ok(Http {
+        addr,
+        hosts,
+        origins,
     })
 }
 
@@ -111,6 +166,57 @@ mod tests {
             a.push("--allow-any-interface");
             assert!(p(&a).is_ok());
         }
+    }
+
+    fn serve_with(extra: &[&str]) -> Result<Command, String> {
+        let mut a = vec![
+            "--data-dir",
+            "d",
+            "--listen",
+            "127.0.0.1:1",
+            "--token-file",
+            "t",
+        ];
+        a.extend_from_slice(extra);
+        p(&a)
+    }
+
+    fn http_of(cmd: Result<Command, String>) -> Option<Http> {
+        match cmd.unwrap() {
+            Command::Serve { http, .. } => http,
+            Command::NewToken { .. } => None,
+        }
+    }
+
+    #[test]
+    fn http_is_off_unless_asked_and_loopback_needs_no_host() {
+        assert_eq!(http_of(serve_with(&[])), None);
+        let h = http_of(serve_with(&["--http", "127.0.0.1:8080"])).unwrap();
+        assert!(h.hosts.is_empty() && h.origins.is_empty());
+        assert!(serve_with(&["--http-host", "x.example"]).is_err());
+    }
+
+    #[test]
+    fn http_off_loopback_needs_a_host_and_every_interface_needs_the_flag() {
+        assert!(serve_with(&["--http", "10.0.0.5:8080"]).is_err());
+        let ok = serve_with(&[
+            "--http",
+            "10.0.0.5:8080",
+            "--http-host",
+            "a.example",
+            "--http-host",
+            "b.example",
+        ]);
+        assert_eq!(http_of(ok).unwrap().hosts, ["a.example", "b.example"]);
+        assert!(serve_with(&["--http", "0.0.0.0:8080", "--http-host", "a"]).is_err());
+        assert!(serve_with(&[
+            "--http",
+            "0.0.0.0:8080",
+            "--http-host",
+            "a",
+            "--allow-any-interface"
+        ])
+        .is_ok());
     }
 
     #[test]

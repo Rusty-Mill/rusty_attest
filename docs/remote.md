@@ -21,6 +21,22 @@ claude mcp add --scope user attest -- attest-mcp --remote <mesh-ip>:<port> --tok
 
 Env `ATTEST_REMOTE` and `ATTEST_TOKEN_FILE` work too. `--writer` and `--data-dir` are refused with `--remote`: the token sets the writer.
 
+## HTTP MCP (cloud agents, behind a Cloudflare tunnel)
+
+D85 to D89. The same daemon can also serve MCP over Streamable HTTP, so a cloud session that cannot spawn `attest-mcp` can connect to a URL. TLS is the tunnel's: the daemon speaks plain HTTP and should listen on loopback.
+
+```
+attest-daemon --data-dir ./data --listen <mesh-ip>:<port> --token-file ./tokens \
+  --http 127.0.0.1:<port> --http-host attest.example.com
+cloudflared tunnel --url http://127.0.0.1:<port>      # or your named tunnel
+claude mcp add --transport http attest https://attest.example.com/mcp --header "Authorization: Bearer <secret>"
+```
+
+- Auth is `Authorization: Bearer <secret>`, where the secret is a token-file secret (`attest-daemon --new-token <writer>`). The writer is the token's line; arguments cannot change it. A removed or replaced line is refused at the next request. Missing, malformed and unknown tokens all get the same 401.
+- `--http-host` names the `Host` values accepted (your public hostname); without it only loopback names pass, and a non-loopback `--http` address requires it. `--http-origin` allows browser origins; none by default. Put Cloudflare Access (a service token) in front of the bearer if you want a second gate (Q21).
+- `POST /mcp` only (GET is 405), `/healthz` returns the version, bodies over 4 MiB get 413, at most 64 connections. The TCP and HTTP listeners share one kernel thread, one queue and the single lock.
+- No OAuth: claude.ai web connectors need it and are not served yet (Q22). Cloud Claude Code sessions use the bearer header.
+
 ## Behaviour
 
 - Wire: JSON lines, max 4 MiB. Handshake `hello` (nonce) then `auth` (HMAC-SHA256 of the nonce); then each line is a kernel request and each reply is the kernel response. `{"daemon":"status"}` returns version, snapshot, queue depth.

@@ -3,6 +3,7 @@
 //! Wire format and authentication: D79, D80.
 
 pub mod args;
+pub mod http;
 
 use std::io::{self, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -64,6 +65,55 @@ struct Shared {
     limits: Limits,
 }
 
+/// A running kernel thread and its queue; serve TCP and HTTP clients from it.
+#[derive(Clone)]
+pub struct Daemon {
+    shared: Arc<Shared>,
+}
+
+impl Daemon {
+    /// Moves `kernel` onto its own thread and returns the handle to feed it.
+    pub fn start<L: Log + Send + 'static>(
+        kernel: Kernel<L>,
+        tokens: PathBuf,
+        limits: Limits,
+    ) -> Daemon {
+        let (queue, jobs) = sync_channel::<Job>(QUEUE);
+        let shared = Arc::new(Shared {
+            queue,
+            depth: AtomicUsize::new(0),
+            snapshot: AtomicU64::new(kernel.snapshot()),
+            conns: AtomicUsize::new(0),
+            started: Instant::now(),
+            tokens,
+            limits,
+        });
+        let state = shared.clone();
+        std::thread::spawn(move || kernel_loop(kernel, jobs, &state));
+        Daemon { shared }
+    }
+
+    /// Serves the line protocol on `listener` forever (D79).
+    pub fn serve_tcp(&self, listener: TcpListener) -> io::Result<()> {
+        let shared = &self.shared;
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            if shared.conns.fetch_add(1, Relaxed) >= MAX_CONNS {
+                shared.conns.fetch_sub(1, Relaxed);
+                let _ = stream.set_write_timeout(Some(shared.limits.write));
+                let _ = refuse(&stream, "busy", "too many connections");
+                continue;
+            }
+            let shared = shared.clone();
+            std::thread::spawn(move || {
+                let _ = connection(stream, &shared);
+                shared.conns.fetch_sub(1, Relaxed);
+            });
+        }
+        Ok(())
+    }
+}
+
 /// Serves `listener` forever. `kernel` is moved onto the kernel thread.
 pub fn serve<L: Log + Send + 'static>(
     listener: TcpListener,
@@ -80,33 +130,7 @@ pub fn serve_with<L: Log + Send + 'static>(
     tokens: PathBuf,
     limits: Limits,
 ) -> io::Result<()> {
-    let (queue, jobs) = sync_channel::<Job>(QUEUE);
-    let shared = Arc::new(Shared {
-        queue,
-        depth: AtomicUsize::new(0),
-        snapshot: AtomicU64::new(kernel.snapshot()),
-        conns: AtomicUsize::new(0),
-        started: Instant::now(),
-        tokens,
-        limits,
-    });
-    let state = shared.clone();
-    std::thread::spawn(move || kernel_loop(kernel, jobs, &state));
-    for stream in listener.incoming() {
-        let Ok(stream) = stream else { continue };
-        if shared.conns.fetch_add(1, Relaxed) >= MAX_CONNS {
-            shared.conns.fetch_sub(1, Relaxed);
-            let _ = stream.set_write_timeout(Some(limits.write));
-            let _ = refuse(&stream, "busy", "too many connections");
-            continue;
-        }
-        let shared = shared.clone();
-        std::thread::spawn(move || {
-            let _ = connection(stream, &shared);
-            shared.conns.fetch_sub(1, Relaxed);
-        });
-    }
-    Ok(())
+    Daemon::start(kernel, tokens, limits).serve_tcp(listener)
 }
 
 fn kernel_loop<L: Log>(mut kernel: Kernel<L>, jobs: std::sync::mpsc::Receiver<Job>, sh: &Shared) {

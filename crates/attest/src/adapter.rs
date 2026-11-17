@@ -2,6 +2,7 @@
 //!
 //! Kept outside [`crate::domain`] because the clock is I/O.
 
+pub mod tools;
 pub mod wire;
 
 use std::path::PathBuf;
