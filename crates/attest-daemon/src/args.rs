@@ -35,15 +35,18 @@ pub struct Http {
     pub hosts: Vec<String>,
     /// `Origin` values accepted.
     pub origins: Vec<String>,
+    /// Public origin that turns OAuth on (D93).
+    pub issuer: Option<String>,
 }
 
 /// The usage line.
-pub const USAGE: &str = "usage: attest-daemon --data-dir <path> --listen <ip:port> --token-file <path> [--http <ip:port> [--http-host <name>]... [--http-origin <url>]...] [--allow-any-interface]\n       attest-daemon --new-token <writer> --token-file <path>";
+pub const USAGE: &str = "usage: attest-daemon --data-dir <path> --listen <ip:port> --token-file <path> [--http <ip:port> [--http-host <name>]... [--http-origin <url>]... [--http-issuer <origin>]] [--allow-any-interface]\n       attest-daemon --new-token <writer> --token-file <path>";
 
 /// Parses the flags after the program name.
 pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let (mut data_dir, mut listen, mut token_file, mut new_token) = (None, None, None, None);
     let (mut http, mut hosts, mut origins) = (None, Vec::new(), Vec::new());
+    let mut issuer = None;
     let mut any = false;
     let mut args = args;
     while let Some(flag) = args.next() {
@@ -65,6 +68,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         }
         let slot = match flag.as_str() {
             "--http" => &mut http,
+            "--http-issuer" => &mut issuer,
             "--data-dir" => &mut data_dir,
             "--listen" => &mut listen,
             "--token-file" => &mut token_file,
@@ -97,9 +101,11 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
         return Err("refusing to listen on every interface; bind the mesh address, or pass `--allow-any-interface`".into());
     }
     let http = match http {
-        Some(addr) => Some(http_settings(&addr, hosts, origins, any)?),
-        None if hosts.is_empty() && origins.is_empty() => None,
-        None => return Err("`--http-host` and `--http-origin` need `--http`".into()),
+        Some(addr) => Some(http_settings(&addr, hosts, origins, issuer, any)?),
+        None if hosts.is_empty() && origins.is_empty() && issuer.is_none() => None,
+        None => {
+            return Err("`--http-host`, `--http-origin` and `--http-issuer` need `--http`".into())
+        }
     };
     Ok(Command::Serve {
         data_dir,
@@ -113,6 +119,7 @@ fn http_settings(
     addr: &str,
     hosts: Vec<String>,
     origins: Vec<String>,
+    issuer: Option<String>,
     any: bool,
 ) -> Result<Http, String> {
     let addr: SocketAddr = addr
@@ -124,10 +131,21 @@ fn http_settings(
     if !addr.ip().is_loopback() && hosts.is_empty() {
         return Err("`--http` on a non-loopback address needs `--http-host <name>`".into());
     }
+    if let Some(issuer) = &issuer {
+        let parsed = rusty_oauth_server::validate_issuer(issuer)
+            .map_err(|e| format!("`--http-issuer`: {e}"))?;
+        if !hosts.iter().any(|h| h.eq_ignore_ascii_case(&parsed.host())) {
+            return Err(format!(
+                "`--http-issuer` host `{}` must also be given as `--http-host`",
+                parsed.host()
+            ));
+        }
+    }
     Ok(Http {
         addr,
         hosts,
         origins,
+        issuer,
     })
 }
 
@@ -238,5 +256,25 @@ mod tests {
             "1.2.3.4:5"
         ])
         .is_err());
+    }
+
+    #[test]
+    fn the_issuer_needs_http_https_and_its_host_allowed() {
+        let base = ["--http", "127.0.0.1:8080", "--http-host", "a.example"];
+        let with = |issuer: &str| {
+            let mut a = base.to_vec();
+            a.extend(["--http-issuer", issuer]);
+            serve_with(&a)
+        };
+        let h = http_of(with("https://a.example")).unwrap();
+        assert_eq!(h.issuer.as_deref(), Some("https://a.example"));
+        assert!(with("http://a.example").is_err(), "https only");
+        assert!(
+            with("https://a.example/path").is_err(),
+            "an origin, no path"
+        );
+        assert!(with("https://b.example").is_err(), "host must be allowed");
+        assert!(serve_with(&["--http-issuer", "https://a.example"]).is_err());
+        assert_eq!(http_of(serve_with(&base)).unwrap().issuer, None);
     }
 }

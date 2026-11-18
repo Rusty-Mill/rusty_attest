@@ -12,6 +12,8 @@ rusty_serde.workspace = true
 rusty_mcp_server.workspace = true
 rusty_serve.workspace = true
 rusty_http.workspace = true
+rusty_oauth_server.workspace = true
 
 [dev-dependencies]
 attest-client.workspace = true
+rusty_oauth.workspace = true

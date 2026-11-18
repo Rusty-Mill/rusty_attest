@@ -17,6 +17,7 @@ use attest::store::{FileStore, StoreConfig};
 use attest::{Kernel, LogError};
 use attest_daemon::args::{parse, Command, Http, USAGE};
 use attest_daemon::http::HttpOptions;
+use attest_daemon::oauth::{OAuthOptions, STATE_FILE};
 use attest_daemon::{Daemon, Limits};
 
 fn main() -> ExitCode {
@@ -86,6 +87,10 @@ fn serve(
             addr: http.addr,
             hosts: http.hosts,
             origins: http.origins,
+            oauth: http.issuer.map(|issuer| OAuthOptions {
+                issuer,
+                state: data_dir.join(STATE_FILE),
+            }),
         };
         let bound = daemon
             .start_http(options)

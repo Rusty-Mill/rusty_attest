@@ -4,6 +4,7 @@
 
 pub mod args;
 pub mod http;
+pub mod oauth;
 
 use std::io::{self, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
