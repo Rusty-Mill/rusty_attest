@@ -33,7 +33,10 @@ version = "0.1.0"
 dependencies = [
  "attest",
  "attest-client",
+ "rusty_http",
+ "rusty_mcp_server",
  "rusty_serde",
+ "rusty_serve",
 ]
 
 [[package]]
@@ -52,6 +55,11 @@ version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
 
 [[package]]
+name = "rusty_base64"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+
+[[package]]
 name = "rusty_crypto_key"
 version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
@@ -60,8 +68,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_http"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+dependencies = [
+ "rusty_percent",
+ "rusty_retry",
+]
+
+[[package]]
+name = "rusty_json"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+
+[[package]]
 name = "rusty_libc"
 version = "0.0.1"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+
+[[package]]
+name = "rusty_mcp_proto"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+dependencies = [
+ "rusty_json",
+]
+
+[[package]]
+name = "rusty_mcp_server"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+dependencies = [
+ "rusty_base64",
+ "rusty_http",
+ "rusty_json",
+ "rusty_mcp_proto",
+ "rusty_rand",
+ "rusty_serve",
+ "rusty_time",
+]
+
+[[package]]
+name = "rusty_percent"
+version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
 
 [[package]]
@@ -71,6 +120,11 @@ source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d5
 dependencies = [
  "rusty_libc",
 ]
+
+[[package]]
+name = "rusty_retry"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
 
 [[package]]
 name = "rusty_serde"
@@ -92,9 +146,22 @@ version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
 
 [[package]]
+name = "rusty_serve"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
+dependencies = [
+ "rusty_http",
+]
+
+[[package]]
 name = "rusty_sha2"
 version = "0.1.0"
 source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"
 dependencies = [
  "rusty_crypto_key",
 ]
+
+[[package]]
+name = "rusty_time"
+version = "0.1.0"
+source = "git+https://github.com/Rusty-Mill/rusty_mill?tag=libs-2026.10.0#4e04d59196cc016d7d34d246207c1d05d36e39f4"

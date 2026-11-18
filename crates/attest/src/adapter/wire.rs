@@ -99,6 +99,18 @@ pub fn parse_tokens(text: &str) -> Result<Vec<Token>, String> {
     Ok(out)
 }
 
+/// The credential whose secret equals `secret`. Compares against every
+/// credential, so the time taken does not say which one matched (D87).
+pub fn find_by_secret<'a>(tokens: &'a [Token], secret: &str) -> Option<&'a Token> {
+    let mut found = None;
+    for token in tokens {
+        if ct_eq(&token.secret, secret) {
+            found = Some(token);
+        }
+    }
+    found
+}
+
 /// A transport refusal line in the kernel's refusal shape (D62, D82).
 pub fn refusal_line(code: &'static str, message: &str) -> String {
     to_json(&refusal(code, message))
@@ -172,6 +184,15 @@ mod tests {
         for bad in ["nano", ":aa", &format!("a b:{s}"), "nano:short"] {
             assert!(parse_tokens(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn finds_a_credential_by_secret() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let tokens = parse_tokens(&format!("one:{a}\ntwo:{b}\n")).unwrap();
+        assert_eq!(find_by_secret(&tokens, &b).unwrap().writer, "two");
+        assert!(find_by_secret(&tokens, &"c".repeat(64)).is_none());
+        assert!(find_by_secret(&tokens, "").is_none());
     }
 
     #[test]

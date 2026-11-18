@@ -21,11 +21,27 @@ claude mcp add --scope user attest -- attest-mcp --remote <mesh-ip>:<port> --tok
 
 Env `ATTEST_REMOTE` and `ATTEST_TOKEN_FILE` work too. `--writer` and `--data-dir` are refused with `--remote`: the token sets the writer.
 
+## HTTP MCP (cloud agents, behind a Cloudflare tunnel)
+
+D85 to D89. The same daemon can also serve MCP over Streamable HTTP, so a cloud session that cannot spawn `attest-mcp` can connect to a URL. TLS is the tunnel's: the daemon speaks plain HTTP and should listen on loopback.
+
+```
+attest-daemon --data-dir ./data --listen <mesh-ip>:<port> --token-file ./tokens \
+  --http 127.0.0.1:<port> --http-host attest.example.com
+cloudflared tunnel --url http://127.0.0.1:<port>      # or your named tunnel
+claude mcp add --transport http attest https://attest.example.com/mcp --header "Authorization: Bearer <secret>"
+```
+
+- Auth is `Authorization: Bearer <secret>`, where the secret is a token-file secret (`attest-daemon --new-token <writer>`). The writer is the token's line; arguments cannot change it. A removed or replaced line is refused at the next request. Missing, malformed and unknown tokens all get the same 401.
+- `--http-host` names the `Host` values accepted (your public hostname); without it only loopback names pass, and a non-loopback `--http` address requires it. `--http-origin` allows browser origins; none by default. Put Cloudflare Access (a service token) in front of the bearer if you want a second gate (Q21).
+- `POST /mcp` only (GET is 405), `/healthz` returns the version, bodies over 4 MiB get 413, at most 64 connections in total (32 each when both listeners run, D96). The TCP and HTTP listeners share one kernel thread, one queue and the single lock.
+- No OAuth: claude.ai web connectors need it and are not served yet (Q22). Cloud Claude Code sessions use the bearer header.
+
 ## Behaviour
 
 - Wire: JSON lines, max 4 MiB. Handshake `hello` (nonce) then `auth` (HMAC-SHA256 of the nonce); then each line is a kernel request and each reply is the kernel response. `{"daemon":"status"}` returns version, snapshot, queue depth.
 - A reply that makes no write progress for 30 s drops the connection and frees its slot; idle connections close after 10 min.
-- One kernel thread, FIFO queue of 256, 64 connections. A full queue refuses `busy`.
+- One kernel thread, FIFO queue of 256, 64 connections (32 per listener when `--http` is on; `status` counts TCP only). A full queue refuses `busy`.
 - Transport refusals use the kernel shape: `unauthorized`, `protocol_mismatch`, `too_large`, `busy`, `unreachable`, `timeout`.
 - The client retries a dropped connection once, and a write only if it has an `idem_key`; otherwise it reports "outcome unknown, read before retrying".
 

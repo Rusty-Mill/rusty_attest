@@ -15,7 +15,9 @@ use attest::domain::json::to_json;
 use attest::domain::kernel::open_failure;
 use attest::store::{FileStore, StoreConfig};
 use attest::{Kernel, LogError};
-use attest_daemon::args::{parse, Command, USAGE};
+use attest_daemon::args::{parse, Command, Http, USAGE};
+use attest_daemon::http::HttpOptions;
+use attest_daemon::{Daemon, Limits};
 
 fn main() -> ExitCode {
     let command = match parse(std::env::args().skip(1)) {
@@ -31,7 +33,8 @@ fn main() -> ExitCode {
             data_dir,
             listen,
             token_file,
-        } => serve(&data_dir, listen, &token_file),
+            http,
+        } => serve(&data_dir, listen, &token_file, http),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -60,7 +63,12 @@ fn new_token(writer: &str, file: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn serve(data_dir: &Path, listen: std::net::SocketAddr, token_file: &Path) -> Result<(), String> {
+fn serve(
+    data_dir: &Path,
+    listen: std::net::SocketAddr,
+    token_file: &Path,
+    http: Option<Http>,
+) -> Result<(), String> {
     check_token_file(token_file)?;
     let opened: Result<_, LogError> =
         FileStore::open(data_dir, StoreConfig::default()).and_then(Kernel::open);
@@ -70,9 +78,22 @@ fn serve(data_dir: &Path, listen: std::net::SocketAddr, token_file: &Path) -> Re
     })?;
     let listener = TcpListener::bind(listen).map_err(|e| format!("{listen}: {e}"))?;
     let bound = listener.local_addr().map_err(|e| e.to_string())?;
+    let daemon = Daemon::start(kernel, token_file.to_path_buf(), Limits::default());
+    daemon.split_connections(http.is_some());
     println!("listening {bound}");
+    if let Some(http) = http {
+        let options = HttpOptions {
+            addr: http.addr,
+            hosts: http.hosts,
+            origins: http.origins,
+        };
+        let bound = daemon
+            .start_http(options)
+            .map_err(|e| format!("{}: {e}", http.addr))?;
+        println!("http {bound}");
+    }
     std::io::stdout().flush().map_err(|e| e.to_string())?;
-    attest_daemon::serve(listener, kernel, token_file.to_path_buf()).map_err(|e| e.to_string())
+    daemon.serve_tcp(listener).map_err(|e| e.to_string())
 }
 
 /// Refuses a token file that group or others can access (Unix; elsewhere a warning).

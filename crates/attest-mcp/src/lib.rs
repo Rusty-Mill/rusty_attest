@@ -5,7 +5,7 @@
 //! request fields other than `op`, and the kernel's response comes back
 //! verbatim, refusals included, so the JSON contract is unchanged.
 
-use attest::domain::describe::{op_schemas, OpSchema};
+use attest::adapter::tools::{is_tool, refusal_response, request, tool_specs, INSTRUCTIONS};
 use attest::domain::json::{obj, to_json};
 use attest::domain::refusal::Refusal;
 pub mod mode;
@@ -50,26 +50,12 @@ impl Backend for Remote {
     }
 
     fn refuse(&mut self, op: &str, refusal: Refusal) -> Value {
-        let refusal = match refusal.example {
-            Some(_) => refusal,
-            None => refusal.with_example(attest::domain::describe::example(op)),
-        };
-        obj([
-            ("ok", false.into()),
-            ("op", op.into()),
-            ("error", refusal.to_value()),
-        ])
+        refusal_response(op, refusal)
     }
 }
 
 /// MCP revisions this server speaks, newest first (D60).
 pub const PROTOCOL_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-
-const INSTRUCTIONS: &str = "Attest stores sourced claims in an append-only log and answers exact reads. \
-Call the `describe` tool first: it returns the contract, every operation with an example, the object types and the declared predicates. \
-Each operation is a tool of the same name; pass the request fields other than `op` as the tool's arguments. \
-A refused call returns an error with a code, the offending field and a corrected example to copy. \
-The writer for every write is set by the server's configuration, not by you.";
 
 const PARSE_ERROR: i64 = -32700;
 const INVALID_REQUEST: i64 = -32600;
@@ -169,26 +155,16 @@ fn initialize(params: &Value) -> Value {
 
 /// Every tool, one per kernel operation (D61).
 fn tools() -> Vec<Value> {
-    op_schemas().into_iter().map(tool).collect()
-}
-
-fn tool(op: OpSchema) -> Value {
-    let mut schema = op.schema;
-    if let Some(Value::Map(props)) = schema.get("properties").cloned() {
-        let op_prop = obj([
-            ("type", "string".into()),
-            ("const", op.name.into()),
-            ("description", "Optional; equals the tool name.".into()),
-        ]);
-        let mut props = props;
-        props.insert(0, ("op".to_string(), op_prop));
-        schema.insert("properties", Value::Map(props));
-    }
-    obj([
-        ("name", op.name.into()),
-        ("description", op.does.into()),
-        ("inputSchema", schema),
-    ])
+    tool_specs()
+        .into_iter()
+        .map(|t| {
+            obj([
+                ("name", t.name.into()),
+                ("description", t.description.into()),
+                ("inputSchema", t.input_schema),
+            ])
+        })
+        .collect()
 }
 
 fn call<B: Backend>(backend: &mut B, params: &Value) -> Result<Value, (i64, String)> {
@@ -196,7 +172,7 @@ fn call<B: Backend>(backend: &mut B, params: &Value) -> Result<Value, (i64, Stri
         INVALID_PARAMS,
         "`params.name` must be a tool name".to_string(),
     ))?;
-    if !op_schemas().iter().any(|op| op.name == name) {
+    if !is_tool(name) {
         return Err((INVALID_PARAMS, format!("unknown tool `{name}`")));
     }
     let args = match params.get("arguments") {
@@ -214,26 +190,6 @@ fn call<B: Backend>(backend: &mut B, params: &Value) -> Result<Value, (i64, Stri
         Err(refusal) => backend.refuse(name, refusal),
     };
     Ok(tool_result(response))
-}
-
-/// The kernel request for a tool call: `op` plus the arguments. An `op` in
-/// the arguments must equal the tool name (D61).
-fn request(name: &str, args: Vec<(String, Value)>) -> Result<Value, Refusal> {
-    let mut fields = vec![("op".to_string(), Value::from(name))];
-    for (key, value) in args {
-        if key != "op" {
-            fields.push((key, value));
-            continue;
-        }
-        if value.as_str() != Some(name) {
-            return Err(Refusal::new(
-                "unknown_field",
-                "op",
-                format!("`op` must be `{name}` or left out; the tool name sets the operation"),
-            ));
-        }
-    }
-    Ok(Value::Map(fields))
 }
 
 /// A `tools/call` result: the response as text and as structured content (D62).
