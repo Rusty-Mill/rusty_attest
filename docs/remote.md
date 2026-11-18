@@ -35,7 +35,22 @@ claude mcp add --transport http attest https://attest.example.com/mcp --header "
 - Auth is `Authorization: Bearer <secret>`, where the secret is a token-file secret (`attest-daemon --new-token <writer>`). The writer is the token's line; arguments cannot change it. A removed or replaced line is refused at the next request. Missing, malformed and unknown tokens all get the same 401.
 - `--http-host` names the `Host` values accepted (your public hostname); without it only loopback names pass, and a non-loopback `--http` address requires it. `--http-origin` allows browser origins; none by default. Put Cloudflare Access (a service token) in front of the bearer if you want a second gate (Q21).
 - `POST /mcp` only (GET is 405), `/healthz` returns the version, bodies over 4 MiB get 413, at most 64 connections in total (32 each when both listeners run, D96). The TCP and HTTP listeners share one kernel thread, one queue and the single lock.
-- No OAuth: claude.ai web connectors need it and are not served yet (Q22). Cloud Claude Code sessions use the bearer header.
+- Cloud Claude Code sessions use the bearer header. claude.ai web connectors use OAuth, below.
+
+### OAuth sign-in (claude.ai connector)
+
+```
+attest-daemon ... --http 127.0.0.1:<port> --http-host attest.example.com \
+  --http-issuer https://attest.example.com
+```
+
+Add the connector in claude.ai with the URL `https://attest.example.com/mcp`. It discovers the OAuth endpoints, registers itself, and opens a consent page asking for **Your Attest API token**: paste a secret from the token file. The grant belongs to that line's writer, so an OAuth caller writes as exactly that writer. The pasted secret is never stored or logged.
+
+- `--http-issuer` is the public https origin (no path) and its host must also be given as `--http-host`. Without it there is no OAuth and the OAuth paths are 404. A static bearer keeps working beside OAuth.
+- Grants live in `<data-dir>/oauth.json` (the store ignores it), bound to the issuer: a file made for another issuer is refused at start. Deleting it with the daemon stopped ends every grant.
+- Revocation: on each `/mcp` request the token file is read and the grant's writer must still have a line, else 401. Deleting every line for a writer suspends their grants at the next request, and adding the writer back revives them. A client can end its own grant with `/revoke`.
+- Limits: 10 wrong consent secrets a minute across all callers, then 429 for everyone until the window clears (a public URL, so this is global). At most 50 registered clients; the 51st gets 429, so delete `oauth.json` (with the daemon stopped) to clear stale ones.
+- The tunnel must forward the original `Host`. OAuth paths pass the same `Host` and 4 MiB limits as `/mcp`.
 
 ## Behaviour
 

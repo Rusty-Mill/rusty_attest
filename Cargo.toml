@@ -11,9 +11,11 @@ publish = false
 attest = { path = "crates/attest" }
 attest-client = { path = "crates/attest-client" }
 attest-daemon = { path = "crates/attest-daemon" }
-rusty_sha2 = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
-rusty_serde = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
-rusty_rand = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
-rusty_mcp_server = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0", features = ["http"] }
-rusty_serve = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
-rusty_http = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.10.0" }
+rusty_sha2 = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_serde = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_rand = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_mcp_server = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0", features = ["http"] }
+rusty_serve = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_http = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_oauth = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0" }
+rusty_oauth_server = { git = "https://github.com/Rusty-Mill/rusty_mill", tag = "libs-2026.11.0", features = ["serve"] }

@@ -8,7 +8,7 @@ use std::sync::mpsc::channel;
 use std::sync::Arc;
 
 use attest::adapter::tools::{refusal_response, request, tool_specs, INSTRUCTIONS};
-use attest::adapter::wire::{self, Token};
+use attest::adapter::wire;
 use attest::domain::json::to_json;
 use rusty_http::{Method, StatusCode};
 use rusty_mcp_server::json::Value as Json;
@@ -17,6 +17,7 @@ use rusty_mcp_server::{CallContext, HttpConfig, HttpHandler, Server};
 use rusty_serde::Value;
 use rusty_serve::{Limits as ServeLimits, Request, Response, SharedHandler};
 
+use crate::oauth::{OAuth, OAuthOptions};
 use crate::{conn_share, Daemon, Shared};
 
 /// Where MCP is served (D88).
@@ -33,6 +34,8 @@ pub struct HttpOptions {
     pub hosts: Vec<String>,
     /// `Origin` values accepted; none by default, so browsers are refused.
     pub origins: Vec<String>,
+    /// OAuth sign-in, when an issuer is given (D93).
+    pub oauth: Option<OAuthOptions>,
 }
 
 impl Daemon {
@@ -40,12 +43,17 @@ impl Daemon {
     /// bound address (port 0 is allowed).
     pub fn start_http(&self, options: HttpOptions) -> io::Result<SocketAddr> {
         let defaults = HttpConfig::default();
+        let hosts = match options.hosts.is_empty() {
+            true => defaults.allowed_hosts.clone(),
+            false => options.hosts,
+        };
+        let oauth = match &options.oauth {
+            Some(oauth) => Some(OAuth::open(oauth, &self.shared.tokens)?),
+            None => None,
+        };
         let config = HttpConfig {
             path: MCP_PATH.to_owned(),
-            allowed_hosts: match options.hosts.is_empty() {
-                true => defaults.allowed_hosts,
-                false => options.hosts,
-            },
+            allowed_hosts: hosts.clone(),
             allowed_origins: options.origins,
             max_sessions: 0,
             ..defaults
@@ -54,6 +62,8 @@ impl Daemon {
         let front = Front {
             shared: self.shared.clone(),
             mcp,
+            oauth,
+            hosts,
         };
         let limits = ServeLimits {
             max_connections: conn_share(true),
@@ -71,10 +81,14 @@ impl Daemon {
     }
 }
 
-/// The routes: `/healthz`, and `/mcp` behind the bearer token.
+/// The routes: `/healthz`, the OAuth paths when enabled, and `/mcp` behind a
+/// credential.
 struct Front {
     shared: Arc<Shared>,
     mcp: HttpHandler,
+    oauth: Option<OAuth>,
+    /// `Host` values accepted on the OAuth paths, as on `/mcp` (D88, D93).
+    hosts: Vec<String>,
 }
 
 impl SharedHandler for Front {
@@ -84,31 +98,65 @@ impl SharedHandler for Front {
             let body = format!(r#"{{"ok":true,"version":"{}"}}"#, env!("CARGO_PKG_VERSION"));
             return Response::json(StatusCode::OK, body.into_bytes());
         }
+        if let Some(oauth) = self.oauth.as_ref().filter(|_| OAuth::is_oauth_path(path)) {
+            if !host_allowed(request.headers.get("host"), &self.hosts) {
+                return plain(StatusCode::FORBIDDEN, "forbidden host");
+            }
+            return oauth
+                .handle(request)
+                .unwrap_or_else(|| plain(StatusCode::NOT_FOUND, "not found"));
+        }
         if path != MCP_PATH {
             return plain(StatusCode::NOT_FOUND, "not found");
         }
         if *request.method != Method::Post {
             return plain(StatusCode::METHOD_NOT_ALLOWED, "POST only").with_allow_post();
         }
-        let Some(token) = bearer(&self.shared, request.authorization) else {
-            return unauthorized();
+        let Some(writer) = bearer(&self.shared, self.oauth.as_ref(), request.authorization) else {
+            return self
+                .oauth
+                .as_ref()
+                .map_or_else(unauthorized, OAuth::unauthorized);
         };
-        let principal = Json::parse(&format!(r#"{{"writer":{}}}"#, quote(&token.writer))).ok();
+        let principal = Json::parse(&format!(r#"{{"writer":{}}}"#, quote(&writer))).ok();
         self.mcp.handle_with(request, principal)
     }
 }
 
-/// The credential a `Authorization: Bearer <secret>` header names. The token
-/// file is read on every request, so a removed or replaced line cuts access
-/// at once (D87).
-fn bearer(shared: &Shared, header: Option<&str>) -> Option<Token> {
+/// The writer an `Authorization: Bearer <secret>` header names: a token-file
+/// line, else a live OAuth access token (D87, D92). The token file is read on
+/// every request, so a removed or replaced line cuts access at once.
+fn bearer(shared: &Shared, oauth: Option<&OAuth>, header: Option<&str>) -> Option<String> {
     let (scheme, secret) = header?.trim().split_once(' ')?;
     if !scheme.eq_ignore_ascii_case("bearer") {
         return None;
     }
+    let secret = secret.trim();
     let text = std::fs::read_to_string(&shared.tokens).ok()?;
     let tokens = wire::parse_tokens(&text).ok()?;
-    wire::find_by_secret(&tokens, secret.trim()).cloned()
+    match wire::find_by_secret(&tokens, secret) {
+        Some(token) => Some(token.writer.clone()),
+        None => oauth?.writer_of(secret),
+    }
+}
+
+/// Whether the `Host` header (with or without a port) names an accepted host.
+fn host_allowed(host: Option<&str>, allowed: &[String]) -> bool {
+    let Some(host) = host else { return false };
+    let bare = match host.strip_prefix('[') {
+        Some(rest) => rest.split(']').next().unwrap_or(rest),
+        None => match host.rsplit_once(':') {
+            Some((name, port))
+                if port.bytes().all(|b| b.is_ascii_digit()) && !name.contains(':') =>
+            {
+                name
+            }
+            _ => host,
+        },
+    };
+    allowed
+        .iter()
+        .any(|a| a.eq_ignore_ascii_case(host) || a.eq_ignore_ascii_case(bare))
 }
 
 fn unauthorized() -> Response {
