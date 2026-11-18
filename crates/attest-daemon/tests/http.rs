@@ -561,3 +561,53 @@ fn revoking_a_token_ends_the_grant() {
         401
     );
 }
+
+/// `n` copies of `call` at once, kept under the HTTP connection cap.
+fn together(n: usize, call: &(dyn Fn(usize) -> String + Sync)) -> Vec<String> {
+    thread::scope(|scope| {
+        let handles: Vec<_> = (0..n).map(|i| scope.spawn(move || call(i))).collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn the_registration_cap_holds_under_concurrent_requests() {
+    use attest_daemon::oauth::MAX_CLIENTS;
+    let rig = Rig::start_with(&[token("cloud", 'a')], true);
+    let body = format!(r#"{{"redirect_uris":["{REDIRECT}"]}}"#);
+    let mut created = 0;
+    for _ in 0..5 {
+        let replies = together(16, &|_| rig.oauth("POST", "/register", &body));
+        created += replies
+            .iter()
+            .filter(|r| r.starts_with("HTTP/1.1 201"))
+            .count();
+    }
+    assert_eq!(created, MAX_CLIENTS, "no request slips past the cap");
+}
+
+#[test]
+fn the_consent_throttle_holds_under_concurrent_guesses() {
+    use attest_daemon::oauth::MAX_FAILURES;
+    let rig = Rig::start_with(&[token("cloud", 'a')], true);
+    let (_, challenge) = pkce();
+    let client = rig.register();
+    let txns: Vec<String> = (0..MAX_FAILURES + 6)
+        .map(|_| rig.authorize(&client, &challenge))
+        .collect();
+    let mut tried = 0;
+    let mut admitted = 0;
+    for wave in txns.chunks(16) {
+        let replies = together(wave.len(), &|i| rig.consent(&wave[i], "nope"));
+        tried += replies.len();
+        admitted += replies
+            .iter()
+            .filter(|r| !r.starts_with("HTTP/1.1 429"))
+            .count();
+    }
+    assert_eq!(tried, MAX_FAILURES + 6);
+    assert_eq!(
+        admitted, MAX_FAILURES,
+        "no more guesses than the throttle allows"
+    );
+}

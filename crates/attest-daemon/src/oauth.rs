@@ -75,6 +75,9 @@ impl Throttle {
 pub struct OAuth {
     endpoints: Endpoints,
     throttle: Arc<Throttle>,
+    /// Held across a limit check and the request it admits, so concurrent
+    /// requests cannot all pass the check before any of them counts.
+    admit: Mutex<()>,
     tokens: PathBuf,
 }
 
@@ -93,6 +96,7 @@ impl OAuth {
         Ok(OAuth {
             endpoints: Endpoints::new(Arc::new(provider), issuer, BRANDING),
             throttle,
+            admit: Mutex::new(()),
             tokens: tokens.to_path_buf(),
         })
     }
@@ -103,10 +107,13 @@ impl OAuth {
     }
 
     /// The answer to an OAuth request, after the throttle and the
-    /// registration cap. `None` when the path is not an OAuth path.
+    /// registration cap, each checked and applied under one lock. `None` when the path is not an OAuth path.
     pub fn handle(&self, request: &Request<'_>) -> Option<Response> {
         let path = request.target.split('?').next().unwrap_or_default();
         let post = *request.method == rusty_http::Method::Post;
+        let limited = post && (path == rusty_oauth_server::CONSENT_PATH || path == "/register");
+        // Only these two POSTs are serialized; the rest of OAuth runs freely.
+        let _admitted = limited.then(|| self.admit.lock().unwrap_or_else(PoisonError::into_inner));
         if post && path == rusty_oauth_server::CONSENT_PATH && self.throttle.blocked() {
             return Some(refusal("too_many_attempts", "try again in a minute"));
         }
