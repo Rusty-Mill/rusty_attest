@@ -5,6 +5,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use attest::adapter::wire::Token;
 use attest::store::MemoryLog;
@@ -260,6 +261,10 @@ fn routes_hosts_methods_and_sizes_are_limited() {
     // the header. Sending the 4 MiB made it close with bytes unread, and
     // Windows turns that into a reset that discards the 413 (status 0).
     let mut stream = TcpStream::connect(rig.http).unwrap();
+    // Fail, not hang, if the daemon waits for the body or never closes.
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
     write!(
         stream,
         "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {secret}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
