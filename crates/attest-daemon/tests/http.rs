@@ -5,12 +5,13 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
+use std::time::Duration;
 
 use attest::adapter::wire::Token;
 use attest::store::MemoryLog;
 use attest::Kernel;
 use attest_client::Client;
-use attest_daemon::http::HttpOptions;
+use attest_daemon::http::{HttpOptions, MAX_BODY};
 use attest_daemon::oauth::OAuthOptions;
 use attest_daemon::{Daemon, Limits};
 use rusty_oauth::pkce::{CodeChallengeMethod, Pkce};
@@ -256,11 +257,23 @@ fn routes_hosts_methods_and_sizes_are_limited() {
             .0,
         403
     );
-    let big = "x".repeat(4 << 20) + "x";
-    assert_eq!(
-        rig.send("POST", "/mcp", "127.0.0.1", Some(&secret), &big).0,
-        413
-    );
+    // Declare an over-limit body but send none: the server answers 413 from
+    // the header. Sending the 4 MiB made it close with bytes unread, and
+    // Windows turns that into a reset that discards the 413 (status 0).
+    let mut stream = TcpStream::connect(rig.http).unwrap();
+    // Fail, not hang, if the daemon waits for the body or never closes.
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {secret}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        MAX_BODY + 1
+    )
+    .unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).unwrap();
+    assert!(raw.starts_with("HTTP/1.1 413"), "{raw}");
 }
 
 #[test]
